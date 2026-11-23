@@ -21,8 +21,11 @@ from player import (
     FRAME_STEP,
     FRAME_WIDTH,
     GET_FRAME_BOTTOM,
+    IDLE_HEAD_FRAME_BOTTOM,
+    IDLE_HEAD_FRAME_HEIGHT,
+    IDLE_HEAD_FRAME_LEFT,
+    IDLE_HEAD_FRAME_WIDTH,
     IDLE_DELAY,
-    IDLE_FRAME_BOTTOM,
     MOVEMENT_SPEED,
     RUN_FRAME_BOTTOM,
     STATE_COMMAND,
@@ -101,7 +104,7 @@ class PlayerTests(unittest.TestCase):
         self.press(SDLK_d)
         self.player.update(0.1)
 
-        self.assertAlmostEqual(self.player.rotation_angle, pi / 2)
+        self.assertAlmostEqual(self.player.rotation_angle, -pi / 2)
 
     def test_player_rotation_uses_canvas_mouse_coordinates(self):
         self.move_mouse(200, 100)
@@ -110,20 +113,20 @@ class PlayerTests(unittest.TestCase):
 
         self.assertAlmostEqual(
             self.player.rotation_angle,
-            atan2(200, 0) + pi / 2,
+            atan2(200, 0) - pi / 2,
         )
 
     def test_player_faces_the_mouse_while_stationary(self):
         self.move_mouse(600, 300)
         self.player.update(0.1)
 
-        self.assertAlmostEqual(self.player.rotation_angle, pi / 2)
+        self.assertAlmostEqual(self.player.rotation_angle, -pi / 2)
 
     def test_stationary_player_rotation_updates_when_mouse_moves(self):
         self.move_mouse(600, 300)
         self.move_mouse(100, 300)
 
-        self.assertAlmostEqual(self.player.rotation_angle, 3 * pi / 2)
+        self.assertAlmostEqual(self.player.rotation_angle, pi / 2)
 
     def test_player_enters_idle_after_three_seconds_without_activity(self):
         self.press(SDLK_d)
@@ -143,10 +146,10 @@ class PlayerTests(unittest.TestCase):
 
         self.assertEqual(self.player.state, STATE_IDLE)
         self.image.clip_composite_draw.assert_called_once_with(
-            FRAME_STEP,
-            IDLE_FRAME_BOTTOM,
-            FRAME_WIDTH,
-            FRAME_HEIGHT,
+            FRAME_STEP + IDLE_HEAD_FRAME_LEFT,
+            IDLE_HEAD_FRAME_BOTTOM,
+            IDLE_HEAD_FRAME_WIDTH,
+            IDLE_HEAD_FRAME_HEIGHT,
             0.0,
             "",
             self.player.x,

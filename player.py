@@ -29,10 +29,13 @@ FRAME_WIDTH = 182
 FRAME_HEIGHT = 182
 FRAME_STEP = 182
 FRAME_COUNT = 8
-IDLE_FRAME_BOTTOM = 548
 COMMAND_FRAME_BOTTOM = 365
 RUN_FRAME_BOTTOM = 182
 GET_FRAME_BOTTOM = 0
+IDLE_HEAD_FRAME_LEFT = 45
+IDLE_HEAD_FRAME_BOTTOM = 622
+IDLE_HEAD_FRAME_WIDTH = 92
+IDLE_HEAD_FRAME_HEIGHT = 104
 
 
 class Player:
@@ -86,7 +89,7 @@ class Player:
         direction_x = self.mouse_x - self.x
         direction_y = self.mouse_y - self.y
         if direction_x != 0 or direction_y != 0:
-            self.rotation_angle = atan2(direction_y, direction_x) + pi / 2
+            self.rotation_angle = atan2(direction_y, direction_x) - pi / 2
 
     def update(self, delta_time):
         if delta_time < 0:
@@ -180,6 +183,9 @@ class Player:
         return frame_index, elapsed
 
     def draw(self):
+        frame_left = 0
+        frame_width = FRAME_WIDTH
+        frame_height = FRAME_HEIGHT
         if self.state == STATE_GET:
             frame_bottom = GET_FRAME_BOTTOM
             frame_index = 0
@@ -190,14 +196,17 @@ class Player:
             frame_bottom = RUN_FRAME_BOTTOM
             frame_index = self.frame_index
         else:
-            frame_bottom = IDLE_FRAME_BOTTOM
+            frame_left = IDLE_HEAD_FRAME_LEFT
+            frame_bottom = IDLE_HEAD_FRAME_BOTTOM
+            frame_width = IDLE_HEAD_FRAME_WIDTH
+            frame_height = IDLE_HEAD_FRAME_HEIGHT
             frame_index = self.idle_frame_index if self.state == STATE_IDLE else 0
 
         self.image.clip_composite_draw(
-            FRAME_STEP * frame_index,
+            FRAME_STEP * frame_index + frame_left,
             frame_bottom,
-            FRAME_WIDTH,
-            FRAME_HEIGHT,
+            frame_width,
+            frame_height,
             self.rotation_angle,
             "",
             self.x,
