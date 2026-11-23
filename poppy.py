@@ -1,4 +1,4 @@
-from math import hypot
+from math import atan2, hypot, pi
 from pathlib import Path
 
 from pico2d import load_image
@@ -33,6 +33,7 @@ class Poppy:
         self.idle_animation_elapsed = 0.0
         self.idle_frame_index = 0
         self.is_idle = False
+        self.rotation_angle = 0.0
 
     @property
     def is_moving(self):
@@ -69,7 +70,10 @@ class Poppy:
                 self.x += direction_x * distance / distance_to_target
                 self.y += direction_y * distance / distance_to_target
 
-        if self.x != previous_x or self.y != previous_y:
+        movement_x = self.x - previous_x
+        movement_y = self.y - previous_y
+        if movement_x != 0 or movement_y != 0:
+            self.rotation_angle = atan2(movement_y, movement_x) + pi / 2
             self.idle_elapsed = 0.0
             self.idle_animation_elapsed = 0.0
             self.idle_frame_index = 0
@@ -124,7 +128,7 @@ class Poppy:
             frame_bottom,
             FRAME_WIDTH,
             FRAME_HEIGHT,
-            0.0,
+            self.rotation_angle,
             "",
             self.x,
             self.y,

@@ -1,4 +1,5 @@
 import unittest
+from math import atan2, pi
 from unittest.mock import patch
 
 from poppy import (
@@ -68,8 +69,42 @@ class PoppyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.poppy.update(-0.1)
 
-    def test_poppy_does_not_rotate_toward_the_command_target(self):
+    def test_poppy_draws_with_its_movement_direction(self):
         self.poppy.command_to(600, 300)
+        self.poppy.update(0.1)
+        self.poppy.draw()
+
+        self.image.clip_composite_draw.assert_called_once_with(
+            FRAME_LEFT + FRAME_STEP,
+            FRAME_BOTTOM,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+            pi / 2,
+            "",
+            430.0,
+            300.0,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+        )
+
+    def test_poppy_rotates_toward_diagonal_movement(self):
+        self.poppy.command_to(600, 500)
+        self.poppy.update(0.1)
+
+        self.assertAlmostEqual(
+            self.poppy.rotation_angle,
+            atan2(1, 1) + pi / 2,
+        )
+
+    def test_poppy_keeps_facing_last_movement_direction_at_rest(self):
+        self.poppy.command_to(410, 300)
+        self.poppy.update(0.1)
+        self.poppy.update(0.1)
+
+        self.assertFalse(self.poppy.is_moving)
+        self.assertAlmostEqual(self.poppy.rotation_angle, pi / 2)
+
+    def test_poppy_stays_upright_before_moving(self):
         self.poppy.draw()
 
         self.image.clip_composite_draw.assert_called_once_with(
@@ -95,7 +130,7 @@ class PoppyTests(unittest.TestCase):
             FRAME_BOTTOM,
             FRAME_WIDTH,
             FRAME_HEIGHT,
-            0.0,
+            pi / 2,
             "",
             self.poppy.x,
             self.poppy.y,
