@@ -4,11 +4,14 @@ from unittest.mock import patch
 
 from pico2d import (
     SDL_BUTTON_LEFT,
+    SDL_KEYDOWN,
     SDL_MOUSEBUTTONDOWN,
     SDL_MOUSEMOTION,
+    SDLK_1,
 )
 
-from gameworld import GameWorld
+from enemy import ENEMY_SIZE
+from gameworld import ENEMY_SPAWN_POINTS, GameWorld
 from poppy import CANVAS_HEIGHT, CANVAS_WIDTH
 
 
@@ -22,6 +25,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("gameworld.Poppy") as poppy_class,
             patch("gameworld.Player") as player_class,
+            patch("gameworld.load_image"),
         ):
             world = GameWorld()
 
@@ -51,6 +55,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("gameworld.Poppy"),
             patch("gameworld.Player") as player_class,
+            patch("gameworld.load_image"),
         ):
             world = GameWorld()
             world.initialize()
@@ -70,6 +75,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("poppy.load_image"),
             patch("player.load_image"),
+            patch("gameworld.load_image"),
         ):
             world = GameWorld()
             world.initialize()
@@ -81,6 +87,51 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual((world.poppy.x, world.poppy.y), (430.0, 300.0))
         self.assertEqual((world.player.x, world.player.y), player_start)
         self.assertEqual(world.player.state, "command")
+
+    def test_one_key_spawns_an_enemy(self):
+        event = SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_1)
+        with (
+            patch("gameworld.Poppy"),
+            patch("gameworld.Player"),
+            patch("gameworld.Enemy") as enemy_class,
+            patch("gameworld.load_image"),
+        ):
+            world = GameWorld()
+            world.initialize()
+
+            world.handle_event(event)
+
+        enemy_class.assert_called_once_with(
+            *ENEMY_SPAWN_POINTS[0],
+            world.poppy,
+            world.player,
+            world.enemy_image,
+        )
+        self.assertEqual(len(world.enemies), 1)
+
+    def test_enemy_spawn_points_stay_inside_canvas(self):
+        for x, y in ENEMY_SPAWN_POINTS:
+            self.assertGreaterEqual(x, ENEMY_SIZE / 2)
+            self.assertLessEqual(x, CANVAS_WIDTH - ENEMY_SIZE / 2)
+            self.assertGreaterEqual(y, ENEMY_SIZE / 2)
+            self.assertLessEqual(y, CANVAS_HEIGHT - ENEMY_SIZE / 2)
+
+    def test_world_removes_enemy_when_it_touches_poppy(self):
+        with (
+            patch("poppy.load_image"),
+            patch("player.load_image"),
+            patch("gameworld.load_image"),
+        ):
+            world = GameWorld()
+            world.initialize()
+            world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_1))
+            enemy = world.enemies[0]
+            enemy.x = world.poppy.x
+            enemy.y = world.poppy.y
+
+            world.update(0.0)
+
+        self.assertEqual(world.enemies, [])
 
 
 if __name__ == "__main__":
