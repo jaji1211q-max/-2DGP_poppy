@@ -133,7 +133,7 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(world.enemies, [])
 
-    def test_enemy_eats_player_then_remains_after_player_disappears(self):
+    def test_enemy_reappears_after_player_is_eaten(self):
         with (
             patch("poppy.load_image"),
             patch("player.load_image"),
@@ -151,13 +151,16 @@ class GameWorldTests(unittest.TestCase):
             world.enemies.append(enemy)
 
             world.update(0.0)
+            self.assertFalse(enemy.is_visible)
+            self.assertTrue(world.player.is_visible)
             eating_position = (enemy.x, enemy.y)
             world.update(1.0)
             world.draw()
 
         self.assertTrue(world.player.is_eaten)
         self.assertFalse(world.player.is_visible)
-        self.assertTrue(enemy.is_eating)
+        self.assertFalse(enemy.is_eating)
+        self.assertTrue(enemy.is_visible)
         self.assertEqual((enemy.x, enemy.y), eating_position)
         self.assertEqual(world.enemies, [enemy])
         enemy.image.draw.assert_called_once_with(

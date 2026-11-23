@@ -19,11 +19,15 @@ class Enemy:
         self.player = player
         self.image = image
         self.is_eating = False
+        self.is_visible = True
 
     def update(self, delta_time):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
         if self.is_eating:
+            if not self.player.is_visible:
+                self.is_eating = False
+                self.is_visible = True
             return True
         if self._touches_poppy():
             return False
@@ -53,12 +57,14 @@ class Enemy:
         if not self.player.is_eaten and self._touches_player():
             self.player.eat()
             self.is_eating = True
+            self.is_visible = False
             return True
 
         return not self._touches_poppy()
 
     def draw(self):
-        self.image.draw(self.x, self.y, ENEMY_SIZE, ENEMY_SIZE)
+        if self.is_visible:
+            self.image.draw(self.x, self.y, ENEMY_SIZE, ENEMY_SIZE)
 
     def _touches_poppy(self):
         distance = hypot(self.poppy.x - self.x, self.poppy.y - self.y)

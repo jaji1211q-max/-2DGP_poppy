@@ -5,7 +5,6 @@ from enemy import (
     ENEMY_COLLISION_RADIUS,
     ENEMY_SIZE,
     ENEMY_SPEED,
-    PLAYER_COLLISION_RADIUS,
     POPPY_COLLISION_RADIUS,
     Enemy,
 )
@@ -16,6 +15,7 @@ class EnemyTests(unittest.TestCase):
         self.poppy = Mock(x=500.0, y=300.0)
         self.player = Mock(x=200.0, y=300.0)
         self.player.is_eaten = False
+        self.player.is_visible = True
         self.player.eat = Mock()
         self.image = Mock()
         self.enemy = Enemy(350.0, 300.0, self.poppy, self.player, self.image)
@@ -52,22 +52,24 @@ class EnemyTests(unittest.TestCase):
 
         self.assertFalse(self.enemy.update(0.0))
 
-    def test_eats_player_on_contact_and_stays_in_place(self):
+    def test_disappears_while_eating_then_reappears_at_the_same_position(self):
         self.enemy.x = self.player.x
         self.enemy.y = self.player.y
 
         self.assertTrue(self.enemy.update(0.0))
         self.assertTrue(self.enemy.is_eating)
+        self.assertFalse(self.enemy.is_visible)
         self.player.eat.assert_called_once_with()
 
-        self.enemy.x = (
-            self.player.x
-            + ENEMY_COLLISION_RADIUS
-            + PLAYER_COLLISION_RADIUS
-            + 50
-        )
         eating_position = (self.enemy.x, self.enemy.y)
         self.assertTrue(self.enemy.update(1.0))
+        self.assertFalse(self.enemy.is_visible)
+        self.assertEqual((self.enemy.x, self.enemy.y), eating_position)
+
+        self.player.is_visible = False
+        self.assertTrue(self.enemy.update(0.0))
+        self.assertFalse(self.enemy.is_eating)
+        self.assertTrue(self.enemy.is_visible)
         self.assertEqual((self.enemy.x, self.enemy.y), eating_position)
 
     def test_ignores_player_after_they_have_been_eaten(self):
@@ -90,6 +92,13 @@ class EnemyTests(unittest.TestCase):
             ENEMY_SIZE,
             ENEMY_SIZE,
         )
+
+    def test_does_not_draw_while_hidden(self):
+        self.enemy.is_visible = False
+
+        self.enemy.draw()
+
+        self.image.draw.assert_not_called()
 
 
 if __name__ == "__main__":
