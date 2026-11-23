@@ -17,18 +17,17 @@ from pico2d import (
 from player import (
     ANIMATION_FRAME_DURATION,
     COMMAND_FRAME_BOTTOM,
+    EATEN_FRAME_COUNT,
+    EATEN_FRAME_DURATION,
     FRAME_HEIGHT,
     FRAME_STEP,
     FRAME_WIDTH,
     GET_FRAME_BOTTOM,
-    IDLE_HEAD_FRAME_BOTTOM,
-    IDLE_HEAD_FRAME_HEIGHT,
-    IDLE_HEAD_FRAME_LEFT,
-    IDLE_HEAD_FRAME_WIDTH,
     IDLE_DELAY,
     MOVEMENT_SPEED,
     RUN_FRAME_BOTTOM,
     STATE_COMMAND,
+    STATE_EATEN,
     STATE_GET,
     STATE_IDLE,
     STATE_RUN,
@@ -40,9 +39,14 @@ class PlayerTests(unittest.TestCase):
     def setUp(self):
         self.poppy = Mock()
         self.poppy.is_moving = False
-        with patch("player.load_image") as load_image:
+        self.image = Mock()
+        self.eaten_image = Mock()
+        with patch(
+            "player.load_image",
+            side_effect=(self.image, self.eaten_image),
+        ) as load_image:
             self.player = Player(self.poppy)
-        self.image = load_image.return_value
+        self.assertEqual(load_image.call_count, 2)
 
     def press(self, key):
         self.player.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=key))
@@ -140,16 +144,16 @@ class PlayerTests(unittest.TestCase):
 
         self.assertEqual(self.player.state, STATE_IDLE)
 
-    def test_idle_animation_uses_and_advances_first_sprite_row(self):
+    def test_idle_uses_the_top_down_command_pose(self):
         self.player.update(IDLE_DELAY + ANIMATION_FRAME_DURATION)
         self.player.draw()
 
         self.assertEqual(self.player.state, STATE_IDLE)
         self.image.clip_composite_draw.assert_called_once_with(
-            FRAME_STEP + IDLE_HEAD_FRAME_LEFT,
-            IDLE_HEAD_FRAME_BOTTOM,
-            IDLE_HEAD_FRAME_WIDTH,
-            IDLE_HEAD_FRAME_HEIGHT,
+            0,
+            COMMAND_FRAME_BOTTOM,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
             0.0,
             "",
             self.player.x,
@@ -157,6 +161,74 @@ class PlayerTests(unittest.TestCase):
             FRAME_WIDTH,
             FRAME_HEIGHT,
         )
+
+    def test_eating_animation_plays_then_hides_player(self):
+        self.player.eat()
+        self.player.draw()
+
+        self.assertEqual(self.player.state, STATE_EATEN)
+        self.eaten_image.clip_composite_draw.assert_called_once_with(
+            0,
+            0,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+            0.0,
+            "",
+            self.player.x,
+            self.player.y,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+        )
+
+        self.eaten_image.clip_composite_draw.reset_mock()
+        self.player.update(EATEN_FRAME_DURATION)
+        self.player.draw()
+
+        self.eaten_image.clip_composite_draw.assert_called_once_with(
+            FRAME_WIDTH,
+            0,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+            0.0,
+            "",
+            self.player.x,
+            self.player.y,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
+        )
+
+        for frame_index in (2, 3):
+            self.eaten_image.clip_composite_draw.reset_mock()
+            self.player.update(EATEN_FRAME_DURATION)
+            self.player.draw()
+
+            self.eaten_image.clip_composite_draw.assert_called_once_with(
+                FRAME_WIDTH * frame_index,
+                0,
+                FRAME_WIDTH,
+                FRAME_HEIGHT,
+                0.0,
+                "",
+                self.player.x,
+                self.player.y,
+                FRAME_WIDTH,
+                FRAME_HEIGHT,
+            )
+
+        self.eaten_image.clip_composite_draw.reset_mock()
+        self.player.update(EATEN_FRAME_DURATION)
+        self.player.draw()
+
+        self.assertFalse(self.player.is_visible)
+        self.eaten_image.clip_composite_draw.assert_not_called()
+
+    def test_player_input_is_ignored_while_being_eaten(self):
+        self.player.eat()
+        self.press(SDLK_d)
+        self.player.update(0.5)
+
+        self.assertEqual((self.player.x, self.player.y), (200, 300))
+        self.assertNotIn(SDLK_d, self.player.pressed_keys)
 
     def test_left_click_commands_poppy_to_cursor_position(self):
         self.click(SDL_BUTTON_LEFT, 600, 200)

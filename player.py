@@ -21,6 +21,7 @@ STATE_IDLE = "idle"
 STATE_RUN = "run"
 STATE_COMMAND = "command"
 STATE_GET = "get"
+STATE_EATEN = "eaten"
 
 MOVEMENT_SPEED = 300.0
 IDLE_DELAY = 3.0
@@ -32,32 +33,39 @@ FRAME_COUNT = 8
 COMMAND_FRAME_BOTTOM = 365
 RUN_FRAME_BOTTOM = 182
 GET_FRAME_BOTTOM = 0
-IDLE_HEAD_FRAME_LEFT = 45
-IDLE_HEAD_FRAME_BOTTOM = 622
-IDLE_HEAD_FRAME_WIDTH = 92
-IDLE_HEAD_FRAME_HEIGHT = 104
+EATEN_FRAME_COUNT = 4
+EATEN_FRAME_DURATION = 0.25
 
 
 class Player:
     def __init__(self, poppy):
         image_path = Path(__file__).resolve().with_name("player.png")
         self.image = load_image(str(image_path))
+        eaten_image_path = Path(__file__).resolve().with_name(
+            "player_eaten.png"
+        )
+        self.eaten_image = load_image(str(eaten_image_path))
         self.poppy = poppy
         self.x = CANVAS_WIDTH / 4
         self.y = CANVAS_HEIGHT / 2
         self.pressed_keys = set()
         self.state = STATE_IDLE
         self.idle_elapsed = 0.0
-        self.idle_animation_elapsed = 0.0
-        self.idle_frame_index = 0
         self.animation_elapsed = 0.0
         self.frame_index = 0
         self.is_moving = False
+        self.is_eaten = False
+        self.is_visible = True
+        self.eaten_elapsed = 0.0
+        self.eaten_frame_index = 0
         self.mouse_x = None
         self.mouse_y = None
         self.rotation_angle = 0.0
 
     def handle_event(self, event):
+        if self.is_eaten:
+            return
+
         if event.type == SDL_KEYDOWN:
             self.pressed_keys.add(event.key)
         elif event.type == SDL_KEYUP:
@@ -71,8 +79,6 @@ class Player:
             self._set_mouse_position(event.x, event.y)
             self.poppy.command_to(self.mouse_x, self.mouse_y)
             self.idle_elapsed = 0.0
-            self.idle_animation_elapsed = 0.0
-            self.idle_frame_index = 0
             self.state = STATE_COMMAND
             self.animation_elapsed = 0.0
             self.frame_index = 0
@@ -94,6 +100,20 @@ class Player:
     def update(self, delta_time):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
+
+        if self.is_eaten:
+            if self.is_visible:
+                self.eaten_elapsed += delta_time
+                if (
+                    self.eaten_elapsed
+                    >= EATEN_FRAME_COUNT * EATEN_FRAME_DURATION
+                ):
+                    self.is_visible = False
+                else:
+                    self.eaten_frame_index = int(
+                        self.eaten_elapsed / EATEN_FRAME_DURATION
+                    )
+            return
 
         if self.state == STATE_GET:
             pass
@@ -131,23 +151,10 @@ class Player:
         else:
             self.animation_elapsed = 0.0
             self.frame_index = 0
-            previous_idle_elapsed = self.idle_elapsed
             self.idle_elapsed += delta_time
 
             if self.idle_elapsed >= IDLE_DELAY:
                 self.state = STATE_IDLE
-                idle_animation_delta = self.idle_elapsed - max(
-                    IDLE_DELAY,
-                    previous_idle_elapsed,
-                )
-                self.idle_frame_index, self.idle_animation_elapsed = (
-                    self._advance_animation(
-                        self.idle_frame_index,
-                        self.idle_animation_elapsed,
-                        idle_animation_delta,
-                        FRAME_COUNT,
-                    )
-                )
             elif self.state not in (STATE_RUN, STATE_COMMAND):
                 self.state = STATE_IDLE
 
@@ -158,8 +165,6 @@ class Player:
             self.state = state
             self.frame_index = 0
             self.animation_elapsed = 0.0
-            self.idle_animation_elapsed = 0.0
-            self.idle_frame_index = 0
         self.idle_elapsed = 0.0
 
     def _advance_action_animation(self, delta_time):
@@ -183,9 +188,24 @@ class Player:
         return frame_index, elapsed
 
     def draw(self):
-        frame_left = 0
-        frame_width = FRAME_WIDTH
-        frame_height = FRAME_HEIGHT
+        if not self.is_visible:
+            return
+
+        if self.is_eaten:
+            self.eaten_image.clip_composite_draw(
+                self.eaten_frame_index * FRAME_WIDTH,
+                0,
+                FRAME_WIDTH,
+                FRAME_HEIGHT,
+                0.0,
+                "",
+                self.x,
+                self.y,
+                FRAME_WIDTH,
+                FRAME_HEIGHT,
+            )
+            return
+
         if self.state == STATE_GET:
             frame_bottom = GET_FRAME_BOTTOM
             frame_index = 0
@@ -196,17 +216,14 @@ class Player:
             frame_bottom = RUN_FRAME_BOTTOM
             frame_index = self.frame_index
         else:
-            frame_left = IDLE_HEAD_FRAME_LEFT
-            frame_bottom = IDLE_HEAD_FRAME_BOTTOM
-            frame_width = IDLE_HEAD_FRAME_WIDTH
-            frame_height = IDLE_HEAD_FRAME_HEIGHT
-            frame_index = self.idle_frame_index if self.state == STATE_IDLE else 0
+            frame_bottom = COMMAND_FRAME_BOTTOM
+            frame_index = 0
 
         self.image.clip_composite_draw(
-            FRAME_STEP * frame_index + frame_left,
+            FRAME_STEP * frame_index,
             frame_bottom,
-            frame_width,
-            frame_height,
+            FRAME_WIDTH,
+            FRAME_HEIGHT,
             self.rotation_angle,
             "",
             self.x,
@@ -214,3 +231,14 @@ class Player:
             FRAME_WIDTH,
             FRAME_HEIGHT,
         )
+
+    def eat(self):
+        if self.is_eaten:
+            return
+
+        self.is_eaten = True
+        self.state = STATE_EATEN
+        self.is_moving = False
+        self.pressed_keys.clear()
+        self.eaten_elapsed = 0.0
+        self.eaten_frame_index = 0
