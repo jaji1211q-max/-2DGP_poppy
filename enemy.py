@@ -1,12 +1,14 @@
 from math import hypot
 
-from poppy import FRAME_WIDTH
+from player import FRAME_WIDTH as PLAYER_FRAME_WIDTH
+from poppy import FRAME_WIDTH as POPPY_FRAME_WIDTH
 
 
 ENEMY_SIZE = 96
 ENEMY_SPEED = 120.0
 ENEMY_COLLISION_RADIUS = ENEMY_SIZE * 0.35
-POPPY_COLLISION_RADIUS = FRAME_WIDTH / 2
+PLAYER_COLLISION_RADIUS = PLAYER_FRAME_WIDTH * 0.35
+POPPY_COLLISION_RADIUS = POPPY_FRAME_WIDTH / 2
 
 
 class Enemy:
@@ -16,15 +18,21 @@ class Enemy:
         self.poppy = poppy
         self.player = player
         self.image = image
+        self.is_eating = False
 
     def update(self, delta_time):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
+        if self.is_eating:
+            return True
         if self._touches_poppy():
             return False
 
+        targets = [self.poppy]
+        if not self.player.is_eaten:
+            targets.append(self.player)
         target = min(
-            (self.poppy, self.player),
+            targets,
             key=lambda character: hypot(
                 character.x - self.x,
                 character.y - self.y,
@@ -42,6 +50,11 @@ class Enemy:
             self.x += direction_x * distance / distance_to_target
             self.y += direction_y * distance / distance_to_target
 
+        if not self.player.is_eaten and self._touches_player():
+            self.player.eat()
+            self.is_eating = True
+            return True
+
         return not self._touches_poppy()
 
     def draw(self):
@@ -50,4 +63,9 @@ class Enemy:
     def _touches_poppy(self):
         distance = hypot(self.poppy.x - self.x, self.poppy.y - self.y)
         collision_distance = ENEMY_COLLISION_RADIUS + POPPY_COLLISION_RADIUS
+        return distance <= collision_distance + 1e-9
+
+    def _touches_player(self):
+        distance = hypot(self.player.x - self.x, self.player.y - self.y)
+        collision_distance = ENEMY_COLLISION_RADIUS + PLAYER_COLLISION_RADIUS
         return distance <= collision_distance + 1e-9

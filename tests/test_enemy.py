@@ -5,6 +5,7 @@ from enemy import (
     ENEMY_COLLISION_RADIUS,
     ENEMY_SIZE,
     ENEMY_SPEED,
+    PLAYER_COLLISION_RADIUS,
     POPPY_COLLISION_RADIUS,
     Enemy,
 )
@@ -14,6 +15,8 @@ class EnemyTests(unittest.TestCase):
     def setUp(self):
         self.poppy = Mock(x=500.0, y=300.0)
         self.player = Mock(x=200.0, y=300.0)
+        self.player.is_eaten = False
+        self.player.eat = Mock()
         self.image = Mock()
         self.enemy = Enemy(350.0, 300.0, self.poppy, self.player, self.image)
 
@@ -32,13 +35,13 @@ class EnemyTests(unittest.TestCase):
         self.assertAlmostEqual(self.enemy.y, 300.0)
 
     def test_stops_at_target_without_overshooting(self):
-        self.enemy.x = self.player.x + 10
+        self.enemy.x = self.poppy.x - 150
         self.enemy.y = 300.0
-        self.enemy.update(1.0)
+        self.enemy.update(2.0)
 
         self.assertEqual(
             (self.enemy.x, self.enemy.y),
-            (self.player.x, self.player.y),
+            (self.poppy.x, self.poppy.y),
         )
 
     def test_disappears_when_it_touches_poppy(self):
@@ -49,11 +52,30 @@ class EnemyTests(unittest.TestCase):
 
         self.assertFalse(self.enemy.update(0.0))
 
-    def test_stays_alive_when_it_touches_only_the_player(self):
+    def test_eats_player_on_contact_and_stays_in_place(self):
         self.enemy.x = self.player.x
         self.enemy.y = self.player.y
 
         self.assertTrue(self.enemy.update(0.0))
+        self.assertTrue(self.enemy.is_eating)
+        self.player.eat.assert_called_once_with()
+
+        self.enemy.x = (
+            self.player.x
+            + ENEMY_COLLISION_RADIUS
+            + PLAYER_COLLISION_RADIUS
+            + 50
+        )
+        eating_position = (self.enemy.x, self.enemy.y)
+        self.assertTrue(self.enemy.update(1.0))
+        self.assertEqual((self.enemy.x, self.enemy.y), eating_position)
+
+    def test_ignores_player_after_they_have_been_eaten(self):
+        self.player.is_eaten = True
+        self.enemy.update(0.5)
+
+        self.assertAlmostEqual(self.enemy.x, 350 + ENEMY_SPEED * 0.5)
+        self.player.eat.assert_not_called()
 
     def test_rejects_negative_delta_time(self):
         with self.assertRaises(ValueError):

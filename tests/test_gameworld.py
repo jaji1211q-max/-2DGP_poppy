@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from pico2d import (
     SDL_BUTTON_LEFT,
@@ -10,7 +10,7 @@ from pico2d import (
     SDLK_1,
 )
 
-from enemy import ENEMY_SIZE
+from enemy import ENEMY_SIZE, Enemy
 from gameworld import ENEMY_SPAWN_POINTS, GameWorld
 from poppy import CANVAS_HEIGHT, CANVAS_WIDTH
 
@@ -132,6 +132,40 @@ class GameWorldTests(unittest.TestCase):
             world.update(0.0)
 
         self.assertEqual(world.enemies, [])
+
+    def test_enemy_eats_player_then_remains_after_player_disappears(self):
+        with (
+            patch("poppy.load_image"),
+            patch("player.load_image"),
+            patch("gameworld.load_image"),
+        ):
+            world = GameWorld()
+            world.initialize()
+            enemy = Enemy(
+                world.player.x + 60,
+                world.player.y,
+                world.poppy,
+                world.player,
+                Mock(),
+            )
+            world.enemies.append(enemy)
+
+            world.update(0.0)
+            eating_position = (enemy.x, enemy.y)
+            world.update(1.0)
+            world.draw()
+
+        self.assertTrue(world.player.is_eaten)
+        self.assertFalse(world.player.is_visible)
+        self.assertTrue(enemy.is_eating)
+        self.assertEqual((enemy.x, enemy.y), eating_position)
+        self.assertEqual(world.enemies, [enemy])
+        enemy.image.draw.assert_called_once_with(
+            enemy.x,
+            enemy.y,
+            ENEMY_SIZE,
+            ENEMY_SIZE,
+        )
 
 
 if __name__ == "__main__":
