@@ -77,6 +77,7 @@ class Player:
     def _set_mouse_position(self, x, y):
         self.mouse_x = x
         self.mouse_y = CANVAS_HEIGHT - y
+        self._update_rotation()
 
     def _update_rotation(self):
         if self.mouse_x is None or self.mouse_y is None:
@@ -121,7 +122,6 @@ class Player:
         if self.is_moving:
             self._enter_action_state(STATE_RUN)
             self._advance_action_animation(delta_time)
-            self._update_rotation()
         elif self.poppy.is_moving:
             self._enter_action_state(STATE_COMMAND)
             self._advance_action_animation(delta_time)
@@ -147,6 +147,8 @@ class Player:
                 )
             elif self.state not in (STATE_RUN, STATE_COMMAND):
                 self.state = STATE_IDLE
+
+        self._update_rotation()
 
     def _enter_action_state(self, state):
         if self.state != state:

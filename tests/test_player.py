@@ -113,11 +113,17 @@ class PlayerTests(unittest.TestCase):
             atan2(200, 0) + pi / 2,
         )
 
-    def test_player_does_not_rotate_toward_mouse_while_stationary(self):
+    def test_player_faces_the_mouse_while_stationary(self):
         self.move_mouse(600, 300)
         self.player.update(0.1)
 
-        self.assertEqual(self.player.rotation_angle, 0.0)
+        self.assertAlmostEqual(self.player.rotation_angle, pi / 2)
+
+    def test_stationary_player_rotation_updates_when_mouse_moves(self):
+        self.move_mouse(600, 300)
+        self.move_mouse(100, 300)
+
+        self.assertAlmostEqual(self.player.rotation_angle, 3 * pi / 2)
 
     def test_player_enters_idle_after_three_seconds_without_activity(self):
         self.press(SDLK_d)
