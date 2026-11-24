@@ -35,6 +35,18 @@ class EnemyTests(unittest.TestCase):
         self.assertAlmostEqual(self.enemy.x, 170.0)
         self.assertAlmostEqual(self.enemy.y, 300.0)
 
+    def test_stays_still_when_a_wall_blocks_its_target(self):
+        self.enemy.x = 800.0
+        self.enemy.y = 450.0
+        self.poppy.x = 300.0
+        self.poppy.y = 450.0
+        self.player.is_eaten = True
+        start = (self.enemy.x, self.enemy.y)
+
+        self.enemy.update(1.0, lambda enemy, target: True)
+
+        self.assertEqual((self.enemy.x, self.enemy.y), start)
+
     def test_stops_at_target_without_overshooting(self):
         self.enemy.x = self.poppy.x - 150
         self.enemy.y = 300.0

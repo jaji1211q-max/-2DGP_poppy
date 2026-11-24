@@ -163,6 +163,21 @@ class GameWorldTests(unittest.TestCase):
             ENEMY_START_POSITION,
         )
 
+    def test_enemy_stays_in_its_room_when_the_door_is_closed(self):
+        with (
+            patch("poppy.load_image"),
+            patch("player.load_image"),
+            patch("gameworld.load_image"),
+        ):
+            world = GameWorld()
+            world.initialize()
+            enemy = world.enemies[0]
+            start = (enemy.x, enemy.y)
+
+            world.update(1.0)
+
+        self.assertEqual((enemy.x, enemy.y), start)
+
     def test_player_command_moves_poppy_without_moving_player(self):
         event = SimpleNamespace(
             type=SDL_MOUSEBUTTONDOWN,
@@ -304,6 +319,7 @@ class GameWorldTests(unittest.TestCase):
 
         print_mock.assert_called_once_with("발판 밟음")
         self.assertTrue(platform.player_is_on)
+        self.assertTrue(world.level_map.door_is_open)
 
 
 if __name__ == "__main__":

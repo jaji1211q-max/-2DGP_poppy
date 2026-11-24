@@ -22,7 +22,7 @@ class Enemy:
         self.is_eating = False
         self.is_visible = True
 
-    def update(self, delta_time):
+    def update(self, delta_time, is_target_blocked=None):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
         if self.is_eating:
@@ -33,16 +33,10 @@ class Enemy:
         if self._touches_poppy():
             return False
 
-        targets = [self.poppy]
-        if not self.player.is_eaten:
-            targets.append(self.player)
-        target = min(
-            targets,
-            key=lambda character: hypot(
-                character.x - self.x,
-                character.y - self.y,
-            ),
-        )
+        target = self._get_target()
+        if is_target_blocked is not None and is_target_blocked(self, target):
+            return True
+
         direction_x = target.x - self.x
         direction_y = target.y - self.y
         distance_to_target = hypot(direction_x, direction_y)
@@ -62,6 +56,18 @@ class Enemy:
             return True
 
         return not self._touches_poppy()
+
+    def _get_target(self):
+        targets = [self.poppy]
+        if not self.player.is_eaten:
+            targets.append(self.player)
+        return min(
+            targets,
+            key=lambda character: hypot(
+                character.x - self.x,
+                character.y - self.y,
+            ),
+        )
 
     def draw(self):
         if self.is_visible:

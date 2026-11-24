@@ -94,7 +94,7 @@ class GameWorld:
         active_enemies = []
         for enemy in self.enemies:
             previous_enemy_position = (enemy.x, enemy.y)
-            if enemy.update(delta_time):
+            if enemy.update(delta_time, level_map.is_path_blocked):
                 level_map.constrain_character(
                     enemy,
                     previous_enemy_position,
@@ -104,9 +104,9 @@ class GameWorld:
 
     def draw(self):
         self._get_map().draw()
-        self._get_poppy().draw()
         for platform in self.platforms:
             platform.draw()
+        self._get_poppy().draw()
         self._get_player().draw()
         for enemy in self.enemies:
             enemy.draw()
