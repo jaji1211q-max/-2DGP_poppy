@@ -42,6 +42,36 @@ class LaboratoryMapTests(unittest.TestCase):
         self.assertTrue(plates[1].is_activated)
         self.assertTrue(self.level_map.door_is_open)
 
+    def test_poppy_can_raise_a_plate_and_hold_the_door_open(self):
+        plates = [
+            Platform(*position) for position in PRESSURE_PLATE_POSITIONS
+        ]
+        self.poppy.x, self.poppy.y = PRESSURE_PLATE_POSITIONS[0]
+
+        with patch("builtins.print"):
+            self.level_map.update(self.player, self.poppy, plates)
+
+        self.assertTrue(plates[0].poppy_is_on)
+        self.assertTrue(plates[0].is_raised)
+        self.assertTrue(self.level_map.door_is_open)
+
+        self.poppy.x, self.poppy.y = POPPY_START_POSITION
+        self.level_map.update(self.player, self.poppy, plates)
+        self.assertFalse(plates[0].is_raised)
+        self.assertFalse(self.level_map.door_is_open)
+
+    def test_enemy_path_across_the_divider_is_blocked_by_closed_door(self):
+        enemy = SimpleNamespace(x=800, y=450, is_eating=True)
+        target = SimpleNamespace(x=400, y=450)
+
+        self.assertTrue(self.level_map.is_path_blocked(enemy, target))
+
+        self.level_map.door_is_open = True
+        self.assertFalse(self.level_map.is_path_blocked(enemy, target))
+
+        target.y = 750
+        self.assertTrue(self.level_map.is_path_blocked(enemy, target))
+
     def test_closed_door_blocks_crossing_the_divider(self):
         self.poppy.x = DOOR_RIGHT + 20
         self.poppy.y = 450
@@ -78,10 +108,14 @@ class LaboratoryMapTests(unittest.TestCase):
     def test_reaching_exit_after_opening_door_completes_stage_once(self):
         self.level_map.door_is_open = True
         self.player.x, self.player.y = EXIT_POSITION
+        plate = Platform(*PRESSURE_PLATE_POSITIONS[0])
+        plate.is_raised = True
+        plate.is_activated = True
+        self.poppy.x, self.poppy.y = PRESSURE_PLATE_POSITIONS[0]
 
         with patch("builtins.print") as print_mock:
-            self.level_map.update(self.player, self.poppy, [])
-            self.level_map.update(self.player, self.poppy, [])
+            self.level_map.update(self.player, self.poppy, [plate])
+            self.level_map.update(self.player, self.poppy, [plate])
 
         print_mock.assert_called_once_with("스테이지 완료")
         self.assertTrue(self.level_map.stage_is_complete)

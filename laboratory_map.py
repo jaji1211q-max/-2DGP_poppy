@@ -38,8 +38,8 @@ class LaboratoryMap:
 
     def update(self, player, poppy, platforms):
         for platform in platforms:
-            if platform.update(player):
-                self.door_is_open = True
+            platform.update(player, poppy)
+        self.door_is_open = any(platform.is_raised for platform in platforms)
 
         if self.door_is_open and not self.stage_is_complete:
             player_reached_exit = (
@@ -60,6 +60,26 @@ class LaboratoryMap:
             if player_reached_exit or poppy_reached_exit:
                 self.stage_is_complete = True
                 print("스테이지 완료")
+
+    def is_path_blocked(self, character, target):
+        source_x = character.x
+        target_x = target.x
+        if (source_x - DIVIDER_X) * (target_x - DIVIDER_X) >= 0:
+            return False
+
+        crossing_fraction = (DIVIDER_X - source_x) / (
+            target_x - source_x
+        )
+        crossing_y = character.y + (
+            target.y - character.y
+        ) * crossing_fraction
+        half_height = self._character_half_size(character)[1]
+        door_clearance = DOOR_HEIGHT / 2 - half_height
+        return not (
+            self.door_is_open
+            and door_clearance >= 0
+            and abs(crossing_y - DOOR_CENTER_Y) <= door_clearance
+        )
 
     def constrain_character(self, character, previous_position):
         if not getattr(character, "is_visible", True):

@@ -32,6 +32,18 @@ class SteppingPlatformTests(unittest.TestCase):
 
         self.assertEqual(print_mock.call_count, 2)
 
+    def test_poppy_can_raise_the_platform(self):
+        self.player.x = 100
+        poppy = SimpleNamespace(x=400, y=300)
+
+        with patch("builtins.print") as print_mock:
+            raised = self.platform.update(self.player, poppy)
+
+        self.assertTrue(raised)
+        self.assertTrue(self.platform.poppy_is_on)
+        self.assertTrue(self.platform.is_raised)
+        print_mock.assert_called_once_with("발판 밟음")
+
     def test_hidden_player_does_not_activate_platform(self):
         self.player.x = 400
         self.player.is_visible = False
