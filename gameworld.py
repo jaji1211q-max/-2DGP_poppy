@@ -6,7 +6,10 @@ from pico2d import SDL_KEYDOWN, SDLK_1, load_image
 from enemy import ENEMY_SIZE, Enemy
 from player import Player
 from poppy import CANVAS_HEIGHT, CANVAS_WIDTH, Poppy
+from stepping_platform import Platform
 
+
+PLATFORM_POSITION = (600, 300)
 
 ENEMY_SPAWN_POINTS = (
     (CANVAS_WIDTH - ENEMY_SIZE / 2, CANVAS_HEIGHT / 2),
@@ -25,11 +28,13 @@ class GameWorld:
         self.player: Optional[Player] = None
         self.enemy_image = None
         self.enemies: list[Enemy] = []
+        self.platform: Optional[Platform] = None
         self.spawn_index = 0
 
     def initialize(self):
         self.poppy = Poppy()
         self.player = Player(self.poppy)
+        self.platform = Platform(*PLATFORM_POSITION)
         image_path = Path(__file__).resolve().with_name("enemy.png")
         self.enemy_image = load_image(str(image_path))
 
@@ -42,12 +47,14 @@ class GameWorld:
     def update(self, delta_time):
         self._get_poppy().update(delta_time)
         self._get_player().update(delta_time)
+        self._get_platform().update(self._get_player())
         self.enemies = [
             enemy for enemy in self.enemies if enemy.update(delta_time)
         ]
 
     def draw(self):
         self._get_poppy().draw()
+        self._get_platform().draw()
         self._get_player().draw()
         for enemy in self.enemies:
             enemy.draw()
@@ -57,6 +64,7 @@ class GameWorld:
         self.player = None
         self.enemy_image = None
         self.enemies.clear()
+        self.platform = None
         self.spawn_index = 0
 
     def _spawn_enemy(self):
@@ -86,3 +94,8 @@ class GameWorld:
         if self.player is None:
             raise RuntimeError("GameWorld must be initialized before use.")
         return self.player
+
+    def _get_platform(self) -> Platform:
+        if self.platform is None:
+            raise RuntimeError("GameWorld must be initialized before use.")
+        return self.platform

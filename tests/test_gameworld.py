@@ -11,7 +11,7 @@ from pico2d import (
 )
 
 from enemy import ENEMY_SIZE, Enemy
-from gameworld import ENEMY_SPAWN_POINTS, GameWorld
+from gameworld import ENEMY_SPAWN_POINTS, PLATFORM_POSITION, GameWorld
 from poppy import CANVAS_HEIGHT, CANVAS_WIDTH
 
 
@@ -25,6 +25,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("gameworld.Poppy") as poppy_class,
             patch("gameworld.Player") as player_class,
+            patch("gameworld.Platform") as platform_class,
             patch("gameworld.load_image"),
         ):
             world = GameWorld()
@@ -37,6 +38,7 @@ class GameWorldTests(unittest.TestCase):
 
             poppy = poppy_class.return_value
             player = player_class.return_value
+            platform = platform_class.return_value
             poppy_class.assert_called_once_with()
             poppy.update.assert_called_once_with(0.25)
             poppy.draw.assert_called_once_with()
@@ -44,17 +46,22 @@ class GameWorldTests(unittest.TestCase):
             player.handle_event.assert_called_once_with(event)
             player.update.assert_called_once_with(0.25)
             player.draw.assert_called_once_with()
+            platform_class.assert_called_once_with(*PLATFORM_POSITION)
+            platform.update.assert_called_once_with(player)
+            platform.draw.assert_called_once_with()
 
             world.finalize()
 
         self.assertIsNone(world.poppy)
         self.assertIsNone(world.player)
+        self.assertIsNone(world.platform)
 
     def test_forwards_input_events_to_player(self):
         mouse_event = SimpleNamespace(type=SDL_MOUSEMOTION, x=600, y=300)
         with (
             patch("gameworld.Poppy"),
             patch("gameworld.Player") as player_class,
+            patch("gameworld.Platform"),
             patch("gameworld.load_image"),
         ):
             world = GameWorld()
@@ -75,6 +82,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("poppy.load_image"),
             patch("player.load_image"),
+            patch("gameworld.Platform"),
             patch("gameworld.load_image"),
         ):
             world = GameWorld()
@@ -93,6 +101,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("gameworld.Poppy"),
             patch("gameworld.Player"),
+            patch("gameworld.Platform"),
             patch("gameworld.Enemy") as enemy_class,
             patch("gameworld.load_image"),
         ):
@@ -120,6 +129,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("poppy.load_image"),
             patch("player.load_image"),
+            patch("gameworld.Platform"),
             patch("gameworld.load_image"),
         ):
             world = GameWorld()
@@ -137,6 +147,7 @@ class GameWorldTests(unittest.TestCase):
         with (
             patch("poppy.load_image"),
             patch("player.load_image"),
+            patch("gameworld.Platform"),
             patch("gameworld.load_image"),
         ):
             world = GameWorld()
@@ -169,6 +180,24 @@ class GameWorldTests(unittest.TestCase):
             ENEMY_SIZE,
             ENEMY_SIZE,
         )
+
+    def test_platform_prints_when_player_steps_on_it(self):
+        with (
+            patch("poppy.load_image"),
+            patch("player.load_image"),
+            patch("gameworld.load_image"),
+            patch("stepping_platform.draw_rectangle"),
+            patch("builtins.print") as print_mock,
+        ):
+            world = GameWorld()
+            world.initialize()
+            platform = world.platform
+            world.player.x, world.player.y = PLATFORM_POSITION
+
+            world.update(0.0)
+
+        print_mock.assert_called_once_with("발판 밟음")
+        self.assertTrue(platform.player_is_on)
 
 
 if __name__ == "__main__":
