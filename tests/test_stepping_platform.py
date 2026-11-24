@@ -13,10 +13,13 @@ class SteppingPlatformTests(unittest.TestCase):
     def test_prints_once_when_player_enters_platform(self):
         self.player.x = 400
         with patch("builtins.print") as print_mock:
-            self.platform.update(self.player)
-            self.platform.update(self.player)
+            stepped_on = self.platform.update(self.player)
+            stayed_on = self.platform.update(self.player)
 
         print_mock.assert_called_once_with("발판 밟음")
+        self.assertTrue(stepped_on)
+        self.assertFalse(stayed_on)
+        self.assertTrue(self.platform.is_activated)
 
     def test_prints_again_after_player_leaves_and_reenters(self):
         self.player.x = 400
@@ -48,9 +51,9 @@ class SteppingPlatformTests(unittest.TestCase):
             300 - PLATFORM_HEIGHT / 2,
             400 + PLATFORM_WIDTH / 2,
             300 + PLATFORM_HEIGHT / 2,
-            48,
-            42,
-            38,
+            24,
+            21,
+            22,
             filled=True,
         )
 
