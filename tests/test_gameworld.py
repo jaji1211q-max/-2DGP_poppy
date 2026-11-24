@@ -10,15 +10,50 @@ from pico2d import (
     SDLK_1,
 )
 
-from enemy import ENEMY_SIZE, Enemy
+from enemy import ENEMY_DISPLAY_SIZE, ENEMY_SIZE, Enemy
 from gameworld import ENEMY_SPAWN_POINTS, PLATFORM_POSITION, GameWorld
-from poppy import CANVAS_HEIGHT, CANVAS_WIDTH
+from player import FRAME_HEIGHT as PLAYER_FRAME_HEIGHT
+from player import FRAME_WIDTH as PLAYER_FRAME_WIDTH
+from player import DISPLAY_FRAME_HEIGHT as PLAYER_DISPLAY_HEIGHT
+from player import DISPLAY_FRAME_WIDTH as PLAYER_DISPLAY_WIDTH
+from poppy import (
+    CANVAS_HEIGHT,
+    CANVAS_WIDTH,
+    CHARACTER_SCALE,
+    DISPLAY_FRAME_HEIGHT as POPPY_DISPLAY_HEIGHT,
+    DISPLAY_FRAME_WIDTH as POPPY_DISPLAY_WIDTH,
+    FRAME_HEIGHT as POPPY_FRAME_HEIGHT,
+    FRAME_WIDTH as POPPY_FRAME_WIDTH,
+)
 
 
 class GameWorldTests(unittest.TestCase):
     def test_requires_initialization_before_drawing(self):
         with self.assertRaisesRegex(RuntimeError, "must be initialized"):
             GameWorld().draw()
+
+    def test_canvas_is_fifty_percent_larger(self):
+        self.assertEqual(GameWorld.canvas_size, (1200, 900))
+
+    def test_character_draw_sizes_are_thirty_percent_smaller(self):
+        self.assertEqual(CHARACTER_SCALE, 0.7)
+        self.assertAlmostEqual(ENEMY_DISPLAY_SIZE, ENEMY_SIZE * 0.7)
+        self.assertAlmostEqual(
+            PLAYER_DISPLAY_WIDTH,
+            PLAYER_FRAME_WIDTH * 0.7,
+        )
+        self.assertAlmostEqual(
+            PLAYER_DISPLAY_HEIGHT,
+            PLAYER_FRAME_HEIGHT * 0.7,
+        )
+        self.assertAlmostEqual(
+            POPPY_DISPLAY_WIDTH,
+            POPPY_FRAME_WIDTH * 0.7,
+        )
+        self.assertAlmostEqual(
+            POPPY_DISPLAY_HEIGHT,
+            POPPY_FRAME_HEIGHT * 0.7,
+        )
 
     def test_initializes_and_delegates_lifecycle_to_player_and_poppy(self):
         event = SimpleNamespace(type=SDL_MOUSEMOTION, x=600, y=300)
@@ -92,7 +127,7 @@ class GameWorldTests(unittest.TestCase):
             world.handle_event(event)
             world.update(0.1)
 
-        self.assertEqual((world.poppy.x, world.poppy.y), (430.0, 300.0))
+        self.assertEqual((world.poppy.x, world.poppy.y), (600.0, 480.0))
         self.assertEqual((world.player.x, world.player.y), player_start)
         self.assertEqual(world.player.state, "command")
 
@@ -120,10 +155,10 @@ class GameWorldTests(unittest.TestCase):
 
     def test_enemy_spawn_points_stay_inside_canvas(self):
         for x, y in ENEMY_SPAWN_POINTS:
-            self.assertGreaterEqual(x, ENEMY_SIZE / 2)
-            self.assertLessEqual(x, CANVAS_WIDTH - ENEMY_SIZE / 2)
-            self.assertGreaterEqual(y, ENEMY_SIZE / 2)
-            self.assertLessEqual(y, CANVAS_HEIGHT - ENEMY_SIZE / 2)
+            self.assertGreaterEqual(x, ENEMY_DISPLAY_SIZE / 2)
+            self.assertLessEqual(x, CANVAS_WIDTH - ENEMY_DISPLAY_SIZE / 2)
+            self.assertGreaterEqual(y, ENEMY_DISPLAY_SIZE / 2)
+            self.assertLessEqual(y, CANVAS_HEIGHT - ENEMY_DISPLAY_SIZE / 2)
 
     def test_world_removes_enemy_when_it_touches_poppy(self):
         with (
@@ -177,8 +212,8 @@ class GameWorldTests(unittest.TestCase):
         enemy.image.draw.assert_called_once_with(
             enemy.x,
             enemy.y,
-            ENEMY_SIZE,
-            ENEMY_SIZE,
+            ENEMY_DISPLAY_SIZE,
+            ENEMY_DISPLAY_SIZE,
         )
 
     def test_platform_prints_when_player_steps_on_it(self):

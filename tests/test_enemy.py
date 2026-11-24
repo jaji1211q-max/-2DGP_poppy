@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 from enemy import (
     ENEMY_COLLISION_RADIUS,
+    ENEMY_DISPLAY_SIZE,
     ENEMY_SIZE,
     ENEMY_SPEED,
     POPPY_COLLISION_RADIUS,
@@ -89,8 +90,8 @@ class EnemyTests(unittest.TestCase):
         self.image.draw.assert_called_once_with(
             350.0,
             300.0,
-            ENEMY_SIZE,
-            ENEMY_SIZE,
+            ENEMY_DISPLAY_SIZE,
+            ENEMY_DISPLAY_SIZE,
         )
 
     def test_does_not_draw_while_hidden(self):

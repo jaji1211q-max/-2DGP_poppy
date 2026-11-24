@@ -4,8 +4,9 @@ from pathlib import Path
 from pico2d import load_image
 
 
-CANVAS_WIDTH = 800
-CANVAS_HEIGHT = 600
+CANVAS_WIDTH = 1200
+CANVAS_HEIGHT = 900
+CHARACTER_SCALE = 0.7
 MOVEMENT_SPEED = 300.0
 ANIMATION_FRAME_DURATION = 0.1
 IDLE_DELAY = 3.0
@@ -17,6 +18,8 @@ IDLE_FRAME_BOTTOM = 856
 FRAME_WIDTH = 96
 FRAME_HEIGHT = 168
 FRAME_STEP = 176
+DISPLAY_FRAME_WIDTH = FRAME_WIDTH * CHARACTER_SCALE
+DISPLAY_FRAME_HEIGHT = FRAME_HEIGHT * CHARACTER_SCALE
 
 
 class Poppy:
@@ -40,8 +43,8 @@ class Poppy:
         return self.target_x is not None
 
     def command_to(self, x, y):
-        half_width = FRAME_WIDTH / 2
-        half_height = FRAME_HEIGHT / 2
+        half_width = DISPLAY_FRAME_WIDTH / 2
+        half_height = DISPLAY_FRAME_HEIGHT / 2
         self.target_x = min(max(x, half_width), CANVAS_WIDTH - half_width)
         self.target_y = min(max(y, half_height), CANVAS_HEIGHT - half_height)
 
@@ -132,6 +135,6 @@ class Poppy:
             "",
             self.x,
             self.y,
-            FRAME_WIDTH,
-            FRAME_HEIGHT,
+            DISPLAY_FRAME_WIDTH,
+            DISPLAY_FRAME_HEIGHT,
         )

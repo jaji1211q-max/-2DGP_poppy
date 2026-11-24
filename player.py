@@ -14,7 +14,7 @@ from pico2d import (
     load_image,
 )
 
-from poppy import CANVAS_HEIGHT, CANVAS_WIDTH
+from poppy import CANVAS_HEIGHT, CANVAS_WIDTH, CHARACTER_SCALE
 
 
 STATE_IDLE = "idle"
@@ -35,6 +35,8 @@ RUN_FRAME_BOTTOM = 182
 GET_FRAME_BOTTOM = 0
 EATEN_FRAME_COUNT = 4
 EATEN_FRAME_DURATION = 0.25
+DISPLAY_FRAME_WIDTH = FRAME_WIDTH * CHARACTER_SCALE
+DISPLAY_FRAME_HEIGHT = FRAME_HEIGHT * CHARACTER_SCALE
 
 
 class Player:
@@ -131,7 +133,7 @@ class Player:
 
         if direction_length:
             distance = MOVEMENT_SPEED * delta_time / direction_length
-            half_size = FRAME_WIDTH / 2
+            half_size = DISPLAY_FRAME_WIDTH / 2
             self.x = min(
                 max(self.x + horizontal * distance, half_size),
                 CANVAS_WIDTH - half_size,
@@ -201,8 +203,8 @@ class Player:
                 "",
                 self.x,
                 self.y,
-                FRAME_WIDTH,
-                FRAME_HEIGHT,
+                DISPLAY_FRAME_WIDTH,
+                DISPLAY_FRAME_HEIGHT,
             )
             return
 
@@ -228,8 +230,8 @@ class Player:
             "",
             self.x,
             self.y,
-            FRAME_WIDTH,
-            FRAME_HEIGHT,
+            DISPLAY_FRAME_WIDTH,
+            DISPLAY_FRAME_HEIGHT,
         )
 
     def eat(self):

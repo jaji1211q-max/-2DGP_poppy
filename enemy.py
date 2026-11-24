@@ -1,14 +1,15 @@
 from math import hypot
 
 from player import FRAME_WIDTH as PLAYER_FRAME_WIDTH
-from poppy import FRAME_WIDTH as POPPY_FRAME_WIDTH
+from poppy import CHARACTER_SCALE, FRAME_WIDTH as POPPY_FRAME_WIDTH
 
 
 ENEMY_SIZE = 96
 ENEMY_SPEED = 120.0
-ENEMY_COLLISION_RADIUS = ENEMY_SIZE * 0.35
-PLAYER_COLLISION_RADIUS = PLAYER_FRAME_WIDTH * 0.35
-POPPY_COLLISION_RADIUS = POPPY_FRAME_WIDTH / 2
+ENEMY_DISPLAY_SIZE = ENEMY_SIZE * CHARACTER_SCALE
+ENEMY_COLLISION_RADIUS = ENEMY_DISPLAY_SIZE * 0.35
+PLAYER_COLLISION_RADIUS = PLAYER_FRAME_WIDTH * CHARACTER_SCALE * 0.35
+POPPY_COLLISION_RADIUS = POPPY_FRAME_WIDTH * CHARACTER_SCALE / 2
 
 
 class Enemy:
@@ -64,7 +65,12 @@ class Enemy:
 
     def draw(self):
         if self.is_visible:
-            self.image.draw(self.x, self.y, ENEMY_SIZE, ENEMY_SIZE)
+            self.image.draw(
+                self.x,
+                self.y,
+                ENEMY_DISPLAY_SIZE,
+                ENEMY_DISPLAY_SIZE,
+            )
 
     def _touches_poppy(self):
         distance = hypot(self.poppy.x - self.x, self.poppy.y - self.y)

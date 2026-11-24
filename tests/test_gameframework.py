@@ -10,7 +10,7 @@ from gameframework import run
 class GameFrameworkTests(unittest.TestCase):
     def test_runs_game_world_and_cleans_up_after_quit(self):
         quit_event = SimpleNamespace(type=SDL_QUIT)
-        game_world = Mock(canvas_size=(800, 600))
+        game_world = Mock(canvas_size=(1200, 900))
         with (
             patch("gameframework.open_canvas") as open_canvas,
             patch("gameframework.close_canvas") as close_canvas,
@@ -25,7 +25,7 @@ class GameFrameworkTests(unittest.TestCase):
         ):
             run(game_world)
 
-        open_canvas.assert_called_once_with(800, 600)
+        open_canvas.assert_called_once_with(1200, 900)
         self.assertEqual(
             game_world.mock_calls,
             [
@@ -42,7 +42,7 @@ class GameFrameworkTests(unittest.TestCase):
 
     def test_escape_exits_without_forwarding_the_key_event(self):
         escape_event = SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_ESCAPE)
-        game_world = Mock(canvas_size=(800, 600))
+        game_world = Mock(canvas_size=(1200, 900))
         with (
             patch("gameframework.open_canvas"),
             patch("gameframework.close_canvas") as close_canvas,
@@ -59,7 +59,7 @@ class GameFrameworkTests(unittest.TestCase):
         close_canvas.assert_called_once_with()
 
     def test_always_closes_canvas_when_world_drawing_fails(self):
-        game_world = Mock(canvas_size=(800, 600))
+        game_world = Mock(canvas_size=(1200, 900))
         game_world.draw.side_effect = RuntimeError("drawing failed")
         with (
             patch("gameframework.open_canvas"),

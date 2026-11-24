@@ -3,20 +3,26 @@ from typing import Optional
 
 from pico2d import SDL_KEYDOWN, SDLK_1, load_image
 
-from enemy import ENEMY_SIZE, Enemy
+from enemy import ENEMY_DISPLAY_SIZE, Enemy
 from player import Player
 from poppy import CANVAS_HEIGHT, CANVAS_WIDTH, Poppy
 from stepping_platform import Platform
 
 
-PLATFORM_POSITION = (600, 300)
+PLATFORM_POSITION = (900, 450)
 
 ENEMY_SPAWN_POINTS = (
-    (CANVAS_WIDTH - ENEMY_SIZE / 2, CANVAS_HEIGHT / 2),
-    (CANVAS_WIDTH - ENEMY_SIZE / 2, CANVAS_HEIGHT - ENEMY_SIZE / 2),
-    (ENEMY_SIZE / 2, CANVAS_HEIGHT - ENEMY_SIZE / 2),
-    (ENEMY_SIZE / 2, ENEMY_SIZE / 2),
-    (CANVAS_WIDTH - ENEMY_SIZE / 2, ENEMY_SIZE / 2),
+    (CANVAS_WIDTH - ENEMY_DISPLAY_SIZE / 2, CANVAS_HEIGHT / 2),
+    (
+        CANVAS_WIDTH - ENEMY_DISPLAY_SIZE / 2,
+        CANVAS_HEIGHT - ENEMY_DISPLAY_SIZE / 2,
+    ),
+    (ENEMY_DISPLAY_SIZE / 2, CANVAS_HEIGHT - ENEMY_DISPLAY_SIZE / 2),
+    (ENEMY_DISPLAY_SIZE / 2, ENEMY_DISPLAY_SIZE / 2),
+    (
+        CANVAS_WIDTH - ENEMY_DISPLAY_SIZE / 2,
+        ENEMY_DISPLAY_SIZE / 2,
+    ),
 )
 
 
