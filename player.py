@@ -13,6 +13,7 @@ from pico2d import (
     SDLK_RIGHT,
     SDLK_r,
     SDLK_SPACE,
+    draw_circle,
     draw_rectangle,
 )
 
@@ -32,6 +33,7 @@ GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
 SWORD_ATTACK_WIDTH = 72
 SWORD_ATTACK_HEIGHT = 48
+SWORD_AIR_ATTACK_RADIUS = 72
 SWORD_FINISHER_WIDTH = 56
 SWORD_FINISHER_HEIGHT = 132
 SWORD_ATTACK_DURATION = 0.14
@@ -60,6 +62,7 @@ class Player:
         self.combo_index = 0
         self.combo_time_remaining = 0.0
         self.sword_attack_bounds = None
+        self.sword_attack_circle = None
         self.sword_attack_time_remaining = 0.0
         self.air_attack_used = False
         self.ammo = GUN_MAGAZINE_SIZE
@@ -109,12 +112,21 @@ class Player:
             if self.air_attack_used:
                 return None
             self.air_attack_used = True
+            self.sword_attack_circle = (
+                self.x,
+                self.y + PLAYER_HEIGHT / 2,
+                SWORD_AIR_ATTACK_RADIUS,
+            )
+            self.sword_attack_bounds = None
+            self.sword_attack_time_remaining = SWORD_ATTACK_DURATION
+            return self.sword_attack_circle
         else:
             if self.combo_time_remaining > 0 and self.combo_index < 3:
                 self.combo_index += 1
             else:
                 self.combo_index = 1
             self.combo_time_remaining = SWORD_COMBO_WINDOW
+            self.sword_attack_circle = None
 
         if not is_air_attack and self.combo_index == 3:
             attack_width = SWORD_FINISHER_WIDTH
@@ -245,6 +257,15 @@ class Player:
         )
         if self.sword_attack_bounds is not None:
             draw_rectangle(*self.sword_attack_bounds, 246, 119, 68)
+        if self.sword_attack_circle is not None:
+            draw_circle(
+                *self.sword_attack_circle,
+                246,
+                119,
+                68,
+                a=160,
+                filled=True,
+            )
 
     def _set_aim(self, x, y):
         if x is None or y is None:
@@ -266,6 +287,7 @@ class Player:
         )
         if self.sword_attack_time_remaining == 0:
             self.sword_attack_bounds = None
+            self.sword_attack_circle = None
 
         if self.is_reloading:
             self.reload_time_remaining -= delta_time

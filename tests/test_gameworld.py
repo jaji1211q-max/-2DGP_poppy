@@ -9,9 +9,14 @@ from pico2d import (
     SDLK_d,
     SDL_BUTTON_LEFT,
 )
-from combat import TARGET_HEALTH
+from combat import TARGET_HEIGHT, TARGET_HEALTH, TrainingTarget
 from gameworld import GameWorld
-from player import FLOOR_HEIGHT, PLAYER_MOVE_SPEED, WEAPON_GUN
+from player import (
+    FLOOR_HEIGHT,
+    PLAYER_HEIGHT,
+    PLAYER_MOVE_SPEED,
+    WEAPON_GUN,
+)
 
 
 class GameWorldTests(unittest.TestCase):
@@ -70,6 +75,39 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(target.health, 0)
         self.assertFalse(target.is_alive)
+        world.finalize()
+
+    def test_air_sword_attack_hits_all_directions_but_not_outside_its_circle(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        player.jump()
+
+        center_x = player.x
+        center_y = player.y + PLAYER_HEIGHT / 2
+        target_offset = 60
+        half_target_height = TARGET_HEIGHT / 2
+        world.targets = [
+            TrainingTarget(center_x + target_offset, center_y - half_target_height),
+            TrainingTarget(center_x - target_offset, center_y - half_target_height),
+            TrainingTarget(center_x, center_y + target_offset - half_target_height),
+            TrainingTarget(center_x, center_y - target_offset - half_target_height),
+            TrainingTarget(center_x + 150, center_y - half_target_height),
+        ]
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=None,
+                y=None,
+            )
+        )
+
+        self.assertEqual(
+            [target.health for target in world.targets],
+            [TARGET_HEALTH - 1] * 4 + [TARGET_HEALTH],
+        )
         world.finalize()
 
     def test_gun_click_fires_and_projectile_damages_aimed_target(self):

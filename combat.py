@@ -19,6 +19,16 @@ def rectangles_overlap(first, second):
     )
 
 
+def circle_overlaps_rectangle(circle, rectangle):
+    center_x, center_y, radius = circle
+    left, bottom, right, top = rectangle
+    closest_x = min(max(center_x, left), right)
+    closest_y = min(max(center_y, bottom), top)
+    distance_x = center_x - closest_x
+    distance_y = center_y - closest_y
+    return distance_x**2 + distance_y**2 <= radius**2
+
+
 class TrainingTarget:
     def __init__(self, x, floor_y):
         self.x = x

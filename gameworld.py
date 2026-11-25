@@ -1,6 +1,10 @@
 from pico2d import draw_rectangle
 
-from combat import TrainingTarget, rectangles_overlap
+from combat import (
+    TrainingTarget,
+    circle_overlaps_rectangle,
+    rectangles_overlap,
+)
 from player import (
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
@@ -89,10 +93,16 @@ class GameWorld:
             return
 
         for target in self.targets:
-            if target.is_alive and rectangles_overlap(
-                attack_bounds,
-                target.bounds,
-            ):
+            if not target.is_alive:
+                continue
+            if player.sword_attack_circle is not None:
+                is_hit = circle_overlaps_rectangle(
+                    player.sword_attack_circle,
+                    target.bounds,
+                )
+            else:
+                is_hit = rectangles_overlap(attack_bounds, target.bounds)
+            if is_hit:
                 target.take_damage(1)
 
     def _update_projectiles(self, delta_time):

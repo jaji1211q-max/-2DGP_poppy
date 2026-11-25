@@ -5,6 +5,7 @@ from combat import (
     TARGET_HEALTH,
     Projectile,
     TrainingTarget,
+    circle_overlaps_rectangle,
     rectangles_overlap,
 )
 
@@ -43,6 +44,13 @@ class CombatTests(unittest.TestCase):
     def test_rectangle_overlap_requires_intersecting_area(self):
         self.assertTrue(rectangles_overlap((0, 0, 10, 10), (9, 9, 20, 20)))
         self.assertFalse(rectangles_overlap((0, 0, 10, 10), (10, 0, 20, 10)))
+
+    def test_circle_overlap_checks_nearest_rectangle_point(self):
+        circle = (0, 0, 10)
+
+        self.assertTrue(circle_overlaps_rectangle(circle, (9, -2, 15, 2)))
+        self.assertTrue(circle_overlaps_rectangle(circle, (10, 0, 14, 4)))
+        self.assertFalse(circle_overlaps_rectangle(circle, (11, 11, 14, 14)))
 
 
 if __name__ == "__main__":

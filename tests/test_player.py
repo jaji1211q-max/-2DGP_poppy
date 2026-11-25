@@ -27,6 +27,7 @@ from player import (
     PLAYER_MOVE_SPEED_MULTIPLIER,
     PLAYER_WIDTH,
     Player,
+    SWORD_AIR_ATTACK_RADIUS,
     SWORD_COMBO_WINDOW,
     SWORD_FINISHER_HEIGHT,
     SWORD_FINISHER_WIDTH,
@@ -188,7 +189,16 @@ class PlayerMovementTests(unittest.TestCase):
 
     def test_air_sword_attack_can_only_be_used_once_until_landing(self):
         self.player.jump()
-        self.assertIsNotNone(self.player.start_sword_attack())
+        attack_circle = self.player.start_sword_attack()
+        self.assertEqual(
+            attack_circle,
+            (
+                self.player.x,
+                self.player.y + PLAYER_HEIGHT / 2,
+                SWORD_AIR_ATTACK_RADIUS,
+            ),
+        )
+        self.assertIsNone(self.player.sword_attack_bounds)
         self.assertIsNone(self.player.start_sword_attack())
 
         for _ in range(300):
@@ -270,6 +280,27 @@ class PlayerMovementTests(unittest.TestCase):
             filled=True,
         )
         self.assertEqual(draw_rectangle.call_count, 2)
+
+    def test_draws_air_sword_attack_as_a_circle(self):
+        self.player.jump()
+        self.player.start_sword_attack()
+
+        with (
+            patch("player.draw_rectangle"),
+            patch("player.draw_circle") as draw_circle,
+        ):
+            self.player.draw()
+
+        draw_circle.assert_called_once_with(
+            self.player.x,
+            self.player.y + PLAYER_HEIGHT / 2,
+            SWORD_AIR_ATTACK_RADIUS,
+            246,
+            119,
+            68,
+            a=160,
+            filled=True,
+        )
 
 
 if __name__ == "__main__":
