@@ -118,7 +118,7 @@ class Player:
 
         if not is_air_attack and self.combo_index == 3:
             attack_width = SWORD_FINISHER_WIDTH
-            attack_bottom = self.y + PLAYER_HEIGHT / 2
+            attack_bottom = self.y
             attack_top = attack_bottom + SWORD_FINISHER_HEIGHT
             attack_center_x = self.x + self.facing_direction * (
                 PLAYER_WIDTH / 2 + attack_width / 2 - 2

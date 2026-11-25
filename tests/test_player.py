@@ -175,6 +175,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.update(0.1)
         vertical_slash = self.player.start_sword_attack()
 
+        self.assertEqual(vertical_slash[1], self.player.y)
         self.assertTrue(rectangles_overlap(vertical_slash, target.bounds))
 
     def test_sword_attack_hits_in_the_facing_direction(self):
