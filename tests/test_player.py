@@ -15,6 +15,7 @@ from pico2d import (
     SDLK_SPACE,
 )
 
+from combat import TrainingTarget, rectangles_overlap
 from player import (
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
@@ -27,6 +28,8 @@ from player import (
     PLAYER_WIDTH,
     Player,
     SWORD_COMBO_WINDOW,
+    SWORD_FINISHER_HEIGHT,
+    SWORD_FINISHER_WIDTH,
     WEAPON_GUN,
     WEAPON_SWORD,
 )
@@ -151,9 +154,28 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.update(0.2)
         self.player.start_sword_attack()
         self.assertEqual(self.player.combo_index, 3)
+        finisher = self.player.sword_attack_bounds
+        self.assertEqual(finisher[2] - finisher[0], SWORD_FINISHER_WIDTH)
+        self.assertEqual(finisher[3] - finisher[1], SWORD_FINISHER_HEIGHT)
+        self.assertGreater(
+            finisher[3] - finisher[1],
+            finisher[2] - finisher[0],
+        )
 
         self.player.update(SWORD_COMBO_WINDOW)
         self.assertEqual(self.player.combo_index, 0)
+
+    def test_vertical_finisher_reaches_above_a_target(self):
+        target = TrainingTarget(self.player.x + 50, self.player.y + 100)
+        first = self.player.start_sword_attack()
+        self.assertFalse(rectangles_overlap(first, target.bounds))
+        self.player.update(0.1)
+        second = self.player.start_sword_attack()
+        self.assertFalse(rectangles_overlap(second, target.bounds))
+        self.player.update(0.1)
+        vertical_slash = self.player.start_sword_attack()
+
+        self.assertTrue(rectangles_overlap(vertical_slash, target.bounds))
 
     def test_sword_attack_hits_in_the_facing_direction(self):
         self.player.facing_direction = -1
@@ -186,7 +208,21 @@ class PlayerMovementTests(unittest.TestCase):
             self.assertIsNotNone(self.player.create_gun_projectile())
 
         self.assertEqual(self.player.ammo, 0)
+        self.assertTrue(self.player.is_reloading)
         self.assertIsNone(self.player.create_gun_projectile())
+
+    def test_empty_magazine_automatically_reloads(self):
+        self.player.switch_weapon()
+        for _ in range(GUN_MAGAZINE_SIZE):
+            self.player.create_gun_projectile()
+
+        self.player.update(GUN_RELOAD_DURATION / 2)
+        self.assertEqual(self.player.ammo, 0)
+        self.assertTrue(self.player.is_reloading)
+
+        self.player.update(GUN_RELOAD_DURATION / 2)
+        self.assertEqual(self.player.ammo, GUN_MAGAZINE_SIZE)
+        self.assertFalse(self.player.is_reloading)
 
     def test_reload_refills_the_magazine_after_one_second(self):
         self.player.switch_weapon()

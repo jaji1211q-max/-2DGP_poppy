@@ -32,6 +32,8 @@ GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
 SWORD_ATTACK_WIDTH = 72
 SWORD_ATTACK_HEIGHT = 48
+SWORD_FINISHER_WIDTH = 56
+SWORD_FINISHER_HEIGHT = 132
 SWORD_ATTACK_DURATION = 0.14
 SWORD_COMBO_WINDOW = 0.65
 GUN_MAGAZINE_SIZE = 5
@@ -102,7 +104,8 @@ class Player:
     def start_sword_attack(self):
         if self.weapon != WEAPON_SWORD:
             return None
-        if not self.is_grounded:
+        is_air_attack = not self.is_grounded
+        if is_air_attack:
             if self.air_attack_used:
                 return None
             self.air_attack_used = True
@@ -113,14 +116,24 @@ class Player:
                 self.combo_index = 1
             self.combo_time_remaining = SWORD_COMBO_WINDOW
 
-        attack_bottom = self.y + (PLAYER_HEIGHT - SWORD_ATTACK_HEIGHT) / 2
-        attack_top = attack_bottom + SWORD_ATTACK_HEIGHT
-        if self.facing_direction > 0:
-            attack_left = self.x + PLAYER_WIDTH / 2
-            attack_right = attack_left + SWORD_ATTACK_WIDTH
+        if not is_air_attack and self.combo_index == 3:
+            attack_width = SWORD_FINISHER_WIDTH
+            attack_bottom = self.y + PLAYER_HEIGHT / 2
+            attack_top = attack_bottom + SWORD_FINISHER_HEIGHT
+            attack_center_x = self.x + self.facing_direction * (
+                PLAYER_WIDTH / 2 + attack_width / 2 - 2
+            )
+            attack_left = attack_center_x - attack_width / 2
+            attack_right = attack_center_x + attack_width / 2
         else:
-            attack_right = self.x - PLAYER_WIDTH / 2
-            attack_left = attack_right - SWORD_ATTACK_WIDTH
+            attack_bottom = self.y + (PLAYER_HEIGHT - SWORD_ATTACK_HEIGHT) / 2
+            attack_top = attack_bottom + SWORD_ATTACK_HEIGHT
+            if self.facing_direction > 0:
+                attack_left = self.x + PLAYER_WIDTH / 2
+                attack_right = attack_left + SWORD_ATTACK_WIDTH
+            else:
+                attack_right = self.x - PLAYER_WIDTH / 2
+                attack_left = attack_right - SWORD_ATTACK_WIDTH
 
         self.sword_attack_bounds = (
             attack_left,
@@ -136,13 +149,16 @@ class Player:
             return None
 
         self.ammo -= 1
-        return Projectile(
+        projectile = Projectile(
             self.x,
             self.y + PLAYER_HEIGHT / 2,
             self.aim_x,
             self.aim_y,
             self.facing_direction,
         )
+        if self.ammo == 0:
+            self.start_reload()
+        return projectile
 
     def start_reload(self):
         if (
