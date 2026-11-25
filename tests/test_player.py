@@ -3,8 +3,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pico2d import (
+    SDL_BUTTON_LEFT,
     SDL_KEYDOWN,
     SDL_KEYUP,
+    SDL_MOUSEBUTTONDOWN,
+    SDL_MOUSEWHEEL,
     SDLK_a,
     SDLK_d,
     SDLK_LEFT,
@@ -15,12 +18,17 @@ from pico2d import (
 from player import (
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
+    GUN_MAGAZINE_SIZE,
+    GUN_RELOAD_DURATION,
     JUMP_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_MOVE_SPEED,
     PLAYER_MOVE_SPEED_MULTIPLIER,
     PLAYER_WIDTH,
     Player,
+    SWORD_COMBO_WINDOW,
+    WEAPON_GUN,
+    WEAPON_SWORD,
 )
 
 
@@ -119,6 +127,92 @@ class PlayerMovementTests(unittest.TestCase):
 
         self.send_key(SDL_KEYUP, SDLK_SPACE)
         self.assertEqual(self.player.jump_count, 1)
+
+    def test_mouse_wheel_switches_between_sword_and_gun(self):
+        self.player.handle_event(
+            SimpleNamespace(type=SDL_MOUSEWHEEL, x=0, y=1)
+        )
+        self.assertEqual(self.player.weapon, WEAPON_GUN)
+
+        self.player.handle_event(
+            SimpleNamespace(type=SDL_MOUSEWHEEL, x=0, y=-1)
+        )
+        self.assertEqual(self.player.weapon, WEAPON_SWORD)
+
+    def test_ground_sword_attacks_form_a_three_hit_combo(self):
+        first = self.player.start_sword_attack()
+        self.assertIsNotNone(first)
+        self.assertEqual(self.player.combo_index, 1)
+
+        self.player.update(0.2)
+        self.player.start_sword_attack()
+        self.assertEqual(self.player.combo_index, 2)
+
+        self.player.update(0.2)
+        self.player.start_sword_attack()
+        self.assertEqual(self.player.combo_index, 3)
+
+        self.player.update(SWORD_COMBO_WINDOW)
+        self.assertEqual(self.player.combo_index, 0)
+
+    def test_sword_attack_hits_in_the_facing_direction(self):
+        self.player.facing_direction = -1
+
+        bounds = self.player.start_sword_attack()
+
+        self.assertLess(bounds[0], self.player.x - PLAYER_WIDTH / 2)
+        self.assertEqual(bounds[2], self.player.x - PLAYER_WIDTH / 2)
+
+    def test_air_sword_attack_can_only_be_used_once_until_landing(self):
+        self.player.jump()
+        self.assertIsNotNone(self.player.start_sword_attack())
+        self.assertIsNone(self.player.start_sword_attack())
+
+        for _ in range(300):
+            self.player.update(1 / 120)
+            if self.player.is_grounded:
+                break
+
+        self.assertTrue(self.player.is_grounded)
+        self.assertFalse(self.player.air_attack_used)
+        self.assertIsNotNone(self.player.start_sword_attack())
+
+    def test_gun_projectiles_consume_ammo_and_stop_when_empty(self):
+        self.player.switch_weapon()
+        self.player.aim_x = self.player.x + 200
+        self.player.aim_y = self.player.y + PLAYER_HEIGHT / 2
+
+        for _ in range(GUN_MAGAZINE_SIZE):
+            self.assertIsNotNone(self.player.create_gun_projectile())
+
+        self.assertEqual(self.player.ammo, 0)
+        self.assertIsNone(self.player.create_gun_projectile())
+
+    def test_reload_refills_the_magazine_after_one_second(self):
+        self.player.switch_weapon()
+        self.player.ammo = 2
+
+        self.assertTrue(self.player.start_reload())
+        self.assertIsNone(self.player.create_gun_projectile())
+        self.player.update(GUN_RELOAD_DURATION - 0.01)
+        self.assertEqual(self.player.ammo, 2)
+        self.player.update(0.02)
+
+        self.assertEqual(self.player.ammo, GUN_MAGAZINE_SIZE)
+        self.assertFalse(self.player.is_reloading)
+
+    def test_left_click_requests_current_weapon_attack(self):
+        event = SimpleNamespace(
+            type=SDL_MOUSEBUTTONDOWN,
+            button=SDL_BUTTON_LEFT,
+            x=700,
+            y=300,
+        )
+
+        self.assertEqual(self.player.handle_event(event), WEAPON_SWORD)
+        self.player.switch_weapon()
+        self.assertEqual(self.player.handle_event(event), WEAPON_GUN)
+        self.assertEqual(self.player.aim_y, 600)
 
     def test_rejects_negative_delta_time(self):
         with self.assertRaisesRegex(ValueError, "must not be negative"):

@@ -1,15 +1,22 @@
 from math import sqrt
 
 from pico2d import (
+    SDL_BUTTON_LEFT,
     SDL_KEYDOWN,
     SDL_KEYUP,
+    SDL_MOUSEBUTTONDOWN,
+    SDL_MOUSEMOTION,
+    SDL_MOUSEWHEEL,
     SDLK_a,
     SDLK_d,
     SDLK_LEFT,
     SDLK_RIGHT,
+    SDLK_r,
     SDLK_SPACE,
     draw_rectangle,
 )
+
+from combat import Projectile
 
 
 CANVAS_WIDTH = 1200
@@ -23,9 +30,17 @@ FLOOR_HEIGHT = 80
 JUMP_HEIGHT = PLAYER_HEIGHT * 3
 GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
+SWORD_ATTACK_WIDTH = 72
+SWORD_ATTACK_HEIGHT = 48
+SWORD_ATTACK_DURATION = 0.14
+SWORD_COMBO_WINDOW = 0.65
+GUN_MAGAZINE_SIZE = 5
+GUN_RELOAD_DURATION = 1.0
 
 LEFT_KEYS = (SDLK_a, SDLK_LEFT)
 RIGHT_KEYS = (SDLK_d, SDLK_RIGHT)
+WEAPON_SWORD = "sword"
+WEAPON_GUN = "gun"
 
 
 class Player:
@@ -37,14 +52,38 @@ class Player:
         self.is_grounded = True
         self.facing_direction = 1
         self.pressed_keys = set()
+        self.weapon = WEAPON_SWORD
+        self.aim_x = CANVAS_WIDTH * 3 / 4
+        self.aim_y = FLOOR_HEIGHT + PLAYER_HEIGHT / 2
+        self.combo_index = 0
+        self.combo_time_remaining = 0.0
+        self.sword_attack_bounds = None
+        self.sword_attack_time_remaining = 0.0
+        self.air_attack_used = False
+        self.ammo = GUN_MAGAZINE_SIZE
+        self.is_reloading = False
+        self.reload_time_remaining = 0.0
 
     def handle_event(self, event):
         if event.type == SDL_KEYDOWN:
             self.pressed_keys.add(event.key)
             if event.key == SDLK_SPACE:
                 self.jump()
+            elif event.key == SDLK_r and self.weapon == WEAPON_GUN:
+                self.start_reload()
         elif event.type == SDL_KEYUP:
             self.pressed_keys.discard(event.key)
+        elif event.type == SDL_MOUSEMOTION:
+            self._set_aim(event.x, event.y)
+        elif event.type == SDL_MOUSEWHEEL and (event.x or event.y):
+            self.switch_weapon()
+        elif (
+            event.type == SDL_MOUSEBUTTONDOWN
+            and event.button == SDL_BUTTON_LEFT
+        ):
+            self._set_aim(event.x, event.y)
+            return self.weapon
+        return None
 
     def jump(self):
         if self.jump_count >= 2:
@@ -55,10 +94,73 @@ class Player:
         self.vertical_velocity = JUMP_SPEED
         return True
 
+    def switch_weapon(self):
+        self.weapon = (
+            WEAPON_GUN if self.weapon == WEAPON_SWORD else WEAPON_SWORD
+        )
+
+    def start_sword_attack(self):
+        if self.weapon != WEAPON_SWORD:
+            return None
+        if not self.is_grounded:
+            if self.air_attack_used:
+                return None
+            self.air_attack_used = True
+        else:
+            if self.combo_time_remaining > 0 and self.combo_index < 3:
+                self.combo_index += 1
+            else:
+                self.combo_index = 1
+            self.combo_time_remaining = SWORD_COMBO_WINDOW
+
+        attack_bottom = self.y + (PLAYER_HEIGHT - SWORD_ATTACK_HEIGHT) / 2
+        attack_top = attack_bottom + SWORD_ATTACK_HEIGHT
+        if self.facing_direction > 0:
+            attack_left = self.x + PLAYER_WIDTH / 2
+            attack_right = attack_left + SWORD_ATTACK_WIDTH
+        else:
+            attack_right = self.x - PLAYER_WIDTH / 2
+            attack_left = attack_right - SWORD_ATTACK_WIDTH
+
+        self.sword_attack_bounds = (
+            attack_left,
+            attack_bottom,
+            attack_right,
+            attack_top,
+        )
+        self.sword_attack_time_remaining = SWORD_ATTACK_DURATION
+        return self.sword_attack_bounds
+
+    def create_gun_projectile(self):
+        if self.weapon != WEAPON_GUN or self.is_reloading or self.ammo <= 0:
+            return None
+
+        self.ammo -= 1
+        return Projectile(
+            self.x,
+            self.y + PLAYER_HEIGHT / 2,
+            self.aim_x,
+            self.aim_y,
+            self.facing_direction,
+        )
+
+    def start_reload(self):
+        if (
+            self.weapon != WEAPON_GUN
+            or self.is_reloading
+            or self.ammo == GUN_MAGAZINE_SIZE
+        ):
+            return False
+
+        self.is_reloading = True
+        self.reload_time_remaining = GUN_RELOAD_DURATION
+        return True
+
     def update(self, delta_time):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
 
+        self._update_combat_timers(delta_time)
         horizontal_direction = self._get_horizontal_direction()
         if horizontal_direction:
             self.facing_direction = horizontal_direction
@@ -85,6 +187,7 @@ class Player:
             self.vertical_velocity = 0.0
             self.jump_count = 0
             self.is_grounded = True
+            self.air_attack_used = False
             return
 
         max_y = CANVAS_HEIGHT - PLAYER_HEIGHT
@@ -111,16 +214,49 @@ class Player:
 
         marker_left = right - 8 if self.facing_direction > 0 else left
         marker_right = right if self.facing_direction > 0 else left + 8
+        marker_color = (
+            (220, 184, 92)
+            if self.weapon == WEAPON_SWORD
+            else (42, 48, 56)
+        )
         draw_rectangle(
             marker_left,
             bottom + PLAYER_HEIGHT * 0.7,
             marker_right,
             bottom + PLAYER_HEIGHT * 0.85,
-            20,
-            25,
-            31,
+            *marker_color,
             filled=True,
         )
+        if self.sword_attack_bounds is not None:
+            draw_rectangle(*self.sword_attack_bounds, 246, 119, 68)
+
+    def _set_aim(self, x, y):
+        if x is None or y is None:
+            return
+        self.aim_x = x
+        self.aim_y = CANVAS_HEIGHT - y
+
+    def _update_combat_timers(self, delta_time):
+        self.combo_time_remaining = max(
+            0.0,
+            self.combo_time_remaining - delta_time,
+        )
+        if self.combo_time_remaining == 0:
+            self.combo_index = 0
+
+        self.sword_attack_time_remaining = max(
+            0.0,
+            self.sword_attack_time_remaining - delta_time,
+        )
+        if self.sword_attack_time_remaining == 0:
+            self.sword_attack_bounds = None
+
+        if self.is_reloading:
+            self.reload_time_remaining -= delta_time
+            if self.reload_time_remaining <= 1e-9:
+                self.ammo = GUN_MAGAZINE_SIZE
+                self.is_reloading = False
+                self.reload_time_remaining = 0.0
 
     def _get_horizontal_direction(self):
         moving_left = any(key in self.pressed_keys for key in LEFT_KEYS)
