@@ -18,6 +18,7 @@ from player import (
     JUMP_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_MOVE_SPEED,
+    PLAYER_MOVE_SPEED_MULTIPLIER,
     PLAYER_WIDTH,
     Player,
 )
@@ -34,10 +35,12 @@ class PlayerMovementTests(unittest.TestCase):
         self.send_key(SDL_KEYDOWN, SDLK_d)
         self.player.update(1.0)
 
-        self.assertAlmostEqual(PLAYER_MOVE_SPEED, CANVAS_WIDTH / 7)
+        expected_speed = CANVAS_WIDTH / 7 * 2.5
+        self.assertEqual(PLAYER_MOVE_SPEED_MULTIPLIER, 2.5)
+        self.assertAlmostEqual(PLAYER_MOVE_SPEED, expected_speed)
         self.assertAlmostEqual(
             self.player.x,
-            CANVAS_WIDTH / 4 + CANVAS_WIDTH / 7,
+            CANVAS_WIDTH / 4 + expected_speed,
         )
         self.assertEqual(self.player.facing_direction, 1)
 
@@ -46,7 +49,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.update(0.5)
         self.assertAlmostEqual(
             self.player.x,
-            CANVAS_WIDTH / 4 + CANVAS_WIDTH / 7 / 2,
+            CANVAS_WIDTH / 4 + expected_speed / 2,
         )
         self.assertEqual(self.player.facing_direction, -1)
 
