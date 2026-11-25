@@ -92,7 +92,8 @@ class GameWorldTests(unittest.TestCase):
             TrainingTarget(center_x - target_offset, center_y - half_target_height),
             TrainingTarget(center_x, center_y + target_offset - half_target_height),
             TrainingTarget(center_x, center_y - target_offset - half_target_height),
-            TrainingTarget(center_x + 150, center_y - half_target_height),
+            TrainingTarget(center_x + 120, center_y - half_target_height),
+            TrainingTarget(center_x + 230, center_y - half_target_height),
         ]
 
         world.handle_event(
@@ -106,7 +107,7 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(
             [target.health for target in world.targets],
-            [TARGET_HEALTH - 1] * 4 + [TARGET_HEALTH],
+            [TARGET_HEALTH - 1] * 5 + [TARGET_HEALTH],
         )
         world.finalize()
 
