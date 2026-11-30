@@ -36,22 +36,26 @@ HUD_ACTION_BOTTOM = HUD_SPIRIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
 HUD_COOLDOWN_LEFT = HUD_MARGIN
 HUD_GUN_MODE_LEFT = HUD_COOLDOWN_LEFT + JEOL_COOLDOWN_UI_WIDTH + 12
 HUD_AMMO_LEFT = HUD_GUN_MODE_LEFT + HUD_PIP_WIDTH + 6
+MAP_SCREEN_COUNT = 3
 
 
 class GameWorld:
     canvas_size = (1200, 900)
+    map_width = CANVAS_WIDTH * MAP_SCREEN_COUNT
 
     def __init__(self):
         self.player = None
         self.targets = []
         self.projectiles = []
         self.spirit_mark = None
+        self.camera_x = 0
 
     def initialize(self):
         self.player = Player()
         self.targets = [TrainingTarget(CANVAS_WIDTH * 2 / 3, FLOOR_HEIGHT)]
         self.projectiles = []
         self.spirit_mark = None
+        self.camera_x = 0
 
     def handle_event(self, event):
         player = self._get_player()
@@ -60,7 +64,7 @@ class GameWorld:
             and event.key == SDLK_1
             and event.key not in player.pressed_keys
         )
-        requested_attack = player.handle_event(event)
+        requested_attack = player.handle_event(event, self.camera_x)
         if requested_attack == WEAPON_SWORD:
             self._resolve_sword_attack(player)
         elif requested_attack == WEAPON_GUN:
@@ -71,10 +75,12 @@ class GameWorld:
             self._resolve_jeol(player)
         elif add_target:
             self._add_training_target(player.aim_x, player.aim_y)
+        self._update_camera(player)
 
     def update(self, delta_time):
         player = self._get_player()
-        player.update(delta_time)
+        player.update(delta_time, self.map_width)
+        self._update_camera(player)
         self._update_projectiles(delta_time)
 
     def draw(self):
@@ -89,14 +95,14 @@ class GameWorld:
             filled=True,
         )
         for target in self.targets:
-            target.draw()
+            target.draw(self.camera_x)
         if self.spirit_mark is not None:
             mark_x, mark_y = self.spirit_mark
             half_mark = SPIRIT_MARK_SIZE / 2
             draw_rectangle(
-                mark_x - half_mark,
+                mark_x - self.camera_x - half_mark,
                 mark_y - half_mark,
-                mark_x + half_mark,
+                mark_x - self.camera_x + half_mark,
                 mark_y + half_mark,
                 166,
                 112,
@@ -104,9 +110,9 @@ class GameWorld:
                 filled=True,
             )
         for projectile in self.projectiles:
-            projectile.draw()
+            projectile.draw(self.camera_x)
         player = self._get_player()
-        player.draw()
+        player.draw(self.camera_x)
         ammo_left = HUD_AMMO_LEFT
         for ammo_index in range(GUN_MAGAZINE_SIZE):
             color = (
@@ -197,6 +203,15 @@ class GameWorld:
             raise RuntimeError("GameWorld must be initialized before use.")
         return self.player
 
+    def _update_camera(self, player):
+        camera_x = min(
+            max(player.x - CANVAS_WIDTH / 2, 0),
+            self.map_width - CANVAS_WIDTH,
+        )
+        if camera_x != self.camera_x:
+            self.camera_x = camera_x
+            player.set_camera_x(camera_x)
+
     def _resolve_sword_attack(self, player):
         attack_bounds = player.start_sword_attack()
         if attack_bounds is None:
@@ -268,7 +283,7 @@ class GameWorld:
                             break
 
                 if projectile.has_reached_target or projectile.is_outside(
-                    CANVAS_WIDTH,
+                    self.map_width,
                     CANVAS_HEIGHT,
                 ):
                     self._place_spirit_mark(
@@ -279,7 +294,7 @@ class GameWorld:
                     active_projectiles.append(projectile)
                 continue
 
-            if projectile.is_outside(CANVAS_WIDTH, CANVAS_HEIGHT):
+            if projectile.is_outside(self.map_width, CANVAS_HEIGHT):
                 continue
 
             hit_target = False
@@ -302,6 +317,6 @@ class GameWorld:
 
     def _place_spirit_mark(self, x, y):
         self.spirit_mark = (
-            min(max(x, 0), CANVAS_WIDTH),
+            min(max(x, 0), self.map_width),
             min(max(y, 0), CANVAS_HEIGHT),
         )

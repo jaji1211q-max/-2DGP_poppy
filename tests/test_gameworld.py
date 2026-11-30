@@ -22,6 +22,7 @@ from player import (
     JEOL_DASH_DISTANCE,
     FLOOR_HEIGHT,
     PLAYER_HEIGHT,
+    PLAYER_WIDTH,
     PLAYER_MOVE_SPEED,
     JEOL_COOLDOWN_DURATION,
     SPIRIT_START,
@@ -78,6 +79,84 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(draw_combat.call_count, 2)
         world.finalize()
         self.assertIsNone(world.player)
+
+    def test_world_scrolls_with_player_and_stops_at_map_end(self):
+        world = GameWorld()
+        world.initialize()
+        self.assertEqual(world.map_width, CANVAS_WIDTH * 3)
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_d))
+        world.update(1.0)
+
+        self.assertGreater(world.camera_x, 0)
+        self.assertAlmostEqual(
+            world.player.x - world.camera_x,
+            CANVAS_WIDTH / 2,
+        )
+
+        world.update(20.0)
+        self.assertEqual(
+            world.player.x,
+            world.map_width - PLAYER_WIDTH / 2,
+        )
+        self.assertEqual(world.camera_x, world.map_width - CANVAS_WIDTH)
+        self.assertLess(world.player.x - world.camera_x, CANVAS_WIDTH)
+        world.finalize()
+
+    def test_mouse_aim_tracks_camera_and_dummy_uses_world_position(self):
+        world = GameWorld()
+        world.initialize()
+        mouse_x = 100
+        mouse_y = 300
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEMOTION,
+                x=mouse_x,
+                y=CANVAS_HEIGHT - mouse_y,
+            )
+        )
+        world.player.x = CANVAS_WIDTH + 100
+        world.update(0)
+
+        self.assertEqual(
+            world.player.aim_x,
+            mouse_x + world.camera_x,
+        )
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_1))
+        self.assertEqual(world.targets[-1].x, mouse_x + world.camera_x)
+        world.finalize()
+
+    def test_possessed_shot_uses_mouse_position_in_scrolled_world(self):
+        world = GameWorld()
+        world.initialize()
+        world.targets = []
+        player = world.player
+        player.x = CANVAS_WIDTH + 300
+        world.update(0)
+        player.switch_weapon()
+        player.toggle_gun_mode()
+        screen_mouse_x = 200
+        mouse_y = FLOOR_HEIGHT + 100
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=screen_mouse_x,
+                y=CANVAS_HEIGHT - mouse_y,
+            )
+        )
+        for _ in range(60):
+            world.update(1 / 60)
+            if world.spirit_mark is not None:
+                break
+
+        self.assertEqual(
+            world.spirit_mark,
+            (screen_mouse_x + world.camera_x, mouse_y),
+        )
+        world.finalize()
 
     def test_all_hud_elements_are_grouped_in_the_upper_left(self):
         world = GameWorld()
@@ -208,7 +287,13 @@ class GameWorldTests(unittest.TestCase):
         player = world.player
         mark_position = (950, 250)
         world.spirit_mark = mark_position
-        player.aim_x, player.aim_y = (200, mark_position[1])
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEMOTION,
+                x=200,
+                y=CANVAS_HEIGHT - mark_position[1],
+            )
+        )
 
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 

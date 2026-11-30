@@ -73,6 +73,8 @@ class Player:
         self.spirit = SPIRIT_START
         self.aim_x = CANVAS_WIDTH * 3 / 4
         self.aim_y = FLOOR_HEIGHT + PLAYER_HEIGHT / 2
+        self.mouse_x = self.aim_x
+        self.mouse_y = CANVAS_HEIGHT - self.aim_y
         self.combo_index = 0
         self.combo_time_remaining = 0.0
         self.sword_attack_bounds = None
@@ -86,7 +88,7 @@ class Player:
         self.is_reloading = False
         self.reload_time_remaining = 0.0
 
-    def handle_event(self, event):
+    def handle_event(self, event, camera_x=0):
         if event.type == SDL_KEYDOWN:
             was_pressed = event.key in self.pressed_keys
             self.pressed_keys.add(event.key)
@@ -105,14 +107,14 @@ class Player:
         elif event.type == SDL_KEYUP:
             self.pressed_keys.discard(event.key)
         elif event.type == SDL_MOUSEMOTION:
-            self._set_aim(event.x, event.y)
+            self._set_aim(event.x, event.y, camera_x)
         elif event.type == SDL_MOUSEWHEEL and (event.x or event.y):
             self.switch_weapon()
         elif (
             event.type == SDL_MOUSEBUTTONDOWN
             and event.button == SDL_BUTTON_LEFT
         ):
-            self._set_aim(event.x, event.y)
+            self._set_aim(event.x, event.y, camera_x)
             return self.weapon
         return None
 
@@ -305,7 +307,7 @@ class Player:
         self.reload_time_remaining = GUN_RELOAD_DURATION
         return True
 
-    def update(self, delta_time):
+    def update(self, delta_time, world_width=CANVAS_WIDTH):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
 
@@ -316,7 +318,7 @@ class Player:
         self.x += horizontal_direction * PLAYER_MOVE_SPEED * delta_time
         self.x = min(
             max(self.x, PLAYER_WIDTH / 2),
-            CANVAS_WIDTH - PLAYER_WIDTH / 2,
+            world_width - PLAYER_WIDTH / 2,
         )
 
         if self.is_grounded or delta_time == 0:
@@ -347,7 +349,7 @@ class Player:
             self.y = next_y
             self.vertical_velocity = next_vertical_velocity
 
-    def draw(self):
+    def draw(self, camera_x=0):
         if self.is_grounded:
             color = (72, 180, 218)
         elif self.jump_count == 1:
@@ -355,9 +357,10 @@ class Player:
         else:
             color = (230, 82, 92)
 
-        left = self.x - PLAYER_WIDTH / 2
+        screen_x = self.x - camera_x
+        left = screen_x - PLAYER_WIDTH / 2
         bottom = self.y
-        right = self.x + PLAYER_WIDTH / 2
+        right = screen_x + PLAYER_WIDTH / 2
         top = self.y + PLAYER_HEIGHT
         draw_rectangle(left, bottom, right, top, *color, filled=True)
 
@@ -377,10 +380,22 @@ class Player:
             filled=True,
         )
         if self.sword_attack_bounds is not None:
-            draw_rectangle(*self.sword_attack_bounds, 246, 119, 68)
+            left, bottom, right, top = self.sword_attack_bounds
+            draw_rectangle(
+                left - camera_x,
+                bottom,
+                right - camera_x,
+                top,
+                246,
+                119,
+                68,
+            )
         if self.sword_attack_circle is not None:
+            center_x, center_y, radius = self.sword_attack_circle
             draw_circle(
-                *self.sword_attack_circle,
+                center_x - camera_x,
+                center_y,
+                radius,
                 246,
                 119,
                 68,
@@ -389,17 +404,24 @@ class Player:
             )
         if self.jeol_attack_segment is not None:
             draw_line(
-                *self.jeol_attack_segment[0],
-                *self.jeol_attack_segment[1],
+                self.jeol_attack_segment[0][0] - camera_x,
+                self.jeol_attack_segment[0][1],
+                self.jeol_attack_segment[1][0] - camera_x,
+                self.jeol_attack_segment[1][1],
                 168,
                 222,
                 255,
             )
 
-    def _set_aim(self, x, y):
+    def set_camera_x(self, camera_x):
+        self._set_aim(self.mouse_x, self.mouse_y, camera_x)
+
+    def _set_aim(self, x, y, camera_x=0):
         if x is None or y is None:
             return
-        self.aim_x = x
+        self.mouse_x = x
+        self.mouse_y = y
+        self.aim_x = x + camera_x
         self.aim_y = CANVAS_HEIGHT - y
 
     def _update_combat_timers(self, delta_time):

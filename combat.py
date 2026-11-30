@@ -84,15 +84,15 @@ class TrainingTarget:
         self.is_alive = self.health > 0
         return not self.is_alive
 
-    def draw(self):
+    def draw(self, camera_x=0):
         if not self.is_alive:
             return
 
         left, bottom, right, top = self.bounds
         draw_rectangle(
-            left,
+            left - camera_x,
             bottom,
-            right,
+            right - camera_x,
             top,
             175,
             66,
@@ -101,9 +101,9 @@ class TrainingTarget:
         )
         health_width = TARGET_WIDTH * self.health / self.max_health
         draw_rectangle(
-            left,
+            left - camera_x,
             top + 8,
-            left + health_width,
+            left - camera_x + health_width,
             top + 14,
             226,
             213,
@@ -180,7 +180,7 @@ class Projectile:
             or self.y - half_size > height
         )
 
-    def draw(self):
+    def draw(self, camera_x=0):
         half_size = PROJECTILE_SIZE / 2
         color = (
             (166, 112, 224)
@@ -188,9 +188,9 @@ class Projectile:
             else (244, 218, 112)
         )
         draw_rectangle(
-            self.x - half_size,
+            self.x - camera_x - half_size,
             self.y - half_size,
-            self.x + half_size,
+            self.x - camera_x + half_size,
             self.y + half_size,
             *color,
             filled=True,
