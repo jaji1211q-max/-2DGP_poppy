@@ -6,7 +6,9 @@ from pico2d import (
     SDL_KEYDOWN,
     SDL_KEYUP,
     SDL_MOUSEBUTTONDOWN,
+    SDL_MOUSEMOTION,
     SDL_MOUSEWHEEL,
+    SDLK_1,
     SDLK_d,
     SDLK_e,
     SDLK_q,
@@ -101,6 +103,34 @@ class GameWorldTests(unittest.TestCase):
             self.assertLess(right, CANVAS_WIDTH / 2)
             self.assertLessEqual(top, CANVAS_HEIGHT - 20)
 
+        world.finalize()
+
+    def test_one_adds_training_dummy_at_mouse_position_once_per_press(self):
+        world = GameWorld()
+        world.initialize()
+        mouse_x = 420
+        mouse_y = 260
+        initial_target_count = len(world.targets)
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEMOTION,
+                x=mouse_x,
+                y=CANVAS_HEIGHT - mouse_y,
+            )
+        )
+        keydown = SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_1)
+        world.handle_event(keydown)
+        world.handle_event(keydown)
+
+        self.assertEqual(len(world.targets), initial_target_count + 1)
+        target = world.targets[-1]
+        self.assertEqual(target.x, mouse_x)
+        self.assertEqual(target.y + TARGET_HEIGHT / 2, mouse_y)
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_1))
+        world.handle_event(keydown)
+        self.assertEqual(len(world.targets), initial_target_count + 2)
         world.finalize()
 
     def test_sword_attack_damages_the_front_training_target(self):

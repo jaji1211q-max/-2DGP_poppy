@@ -1,7 +1,8 @@
-from pico2d import draw_rectangle
+from pico2d import SDL_KEYDOWN, SDLK_1, draw_rectangle
 
 from combat import (
     SPIRIT_MARK_SIZE,
+    TARGET_HEIGHT,
     TrainingTarget,
     circle_overlaps_rectangle,
     rectangles_overlap,
@@ -54,6 +55,11 @@ class GameWorld:
 
     def handle_event(self, event):
         player = self._get_player()
+        add_target = (
+            event.type == SDL_KEYDOWN
+            and event.key == SDLK_1
+            and event.key not in player.pressed_keys
+        )
         requested_attack = player.handle_event(event)
         if requested_attack == WEAPON_SWORD:
             self._resolve_sword_attack(player)
@@ -63,6 +69,8 @@ class GameWorld:
                 self.projectiles.append(projectile)
         elif requested_attack == SPELL_JEOL:
             self._resolve_jeol(player)
+        elif add_target:
+            self._add_training_target(player.aim_x, player.aim_y)
 
     def update(self, delta_time):
         player = self._get_player()
@@ -229,6 +237,11 @@ class GameWorld:
             )
             if segment_intersects_rectangle(start, end, expanded_bounds):
                 self._damage_target_with_sword(player, target)
+
+    def _add_training_target(self, mouse_x, mouse_y):
+        self.targets.append(
+            TrainingTarget(mouse_x, mouse_y - TARGET_HEIGHT / 2)
+        )
 
     @staticmethod
     def _damage_target_with_sword(player, target):
