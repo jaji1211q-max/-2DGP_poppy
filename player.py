@@ -208,7 +208,9 @@ class Player:
         self.y = end_y - PLAYER_HEIGHT / 2
         self.jeol_attack_segment = (start, end)
         self.jeol_trail_time_remaining = JEOL_TRAIL_DURATION
-        if not has_mark_target:
+        if has_mark_target:
+            self.jeol_cooldown_remaining = 0.0
+        else:
             self.jeol_cooldown_remaining = JEOL_COOLDOWN_DURATION
 
         self.vertical_velocity = 0.0

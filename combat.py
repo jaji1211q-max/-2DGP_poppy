@@ -132,7 +132,11 @@ class Projectile:
 
         self.x = x
         self.y = y
+        self.target_x = target_x
+        self.target_y = target_y
         self.is_possessed = is_possessed
+        self.has_reached_target = is_possessed and distance == 0
+        self.has_hit_target = False
         self.velocity_x = direction_x * PROJECTILE_SPEED / distance
         self.velocity_y = direction_y * PROJECTILE_SPEED / distance
 
@@ -149,6 +153,21 @@ class Projectile:
     def update(self, delta_time):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
+        if self.is_possessed:
+            if self.has_reached_target:
+                return
+
+            remaining_distance = hypot(
+                self.target_x - self.x,
+                self.target_y - self.y,
+            )
+            travel_distance = PROJECTILE_SPEED * delta_time
+            if remaining_distance <= travel_distance:
+                self.x = self.target_x
+                self.y = self.target_y
+                self.has_reached_target = True
+                return
+
         self.x += self.velocity_x * delta_time
         self.y += self.velocity_y * delta_time
 

@@ -11,19 +11,16 @@ from pico2d import (
     SDLK_q,
     SDL_BUTTON_LEFT,
 )
-from combat import (
-    SPIRIT_MARK_SIZE,
-    TARGET_HEIGHT,
-    TARGET_HEALTH,
-    TrainingTarget,
-)
+from combat import TARGET_HEIGHT, TARGET_HEALTH, TrainingTarget
 from gameworld import GameWorld
 from player import (
+    CANVAS_HEIGHT,
     CANVAS_WIDTH,
     JEOL_DASH_DISTANCE,
     FLOOR_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_MOVE_SPEED,
+    JEOL_COOLDOWN_DURATION,
     SPIRIT_START,
     WEAPON_GUN,
 )
@@ -42,6 +39,7 @@ class GameWorldTests(unittest.TestCase):
             world.player.x,
             start_x + PLAYER_MOVE_SPEED * 0.5,
         )
+        world.player.jeol_cooldown_remaining = JEOL_COOLDOWN_DURATION / 2
 
         with (
             patch("gameworld.draw_rectangle") as draw_floor,
@@ -60,7 +58,18 @@ class GameWorldTests(unittest.TestCase):
             70,
             filled=True,
         )
-        self.assertEqual(draw_floor.call_count, 11)
+        self.assertEqual(draw_floor.call_count, 13)
+        cooldown_fills = [
+            call.args
+            for call in draw_floor.call_args_list
+            if call.args[4:7] == (168, 222, 255)
+        ]
+        self.assertEqual(len(cooldown_fills), 1)
+        self.assertAlmostEqual(
+            cooldown_fills[0][2] - cooldown_fills[0][0],
+            50,
+        )
+        self.assertGreater(cooldown_fills[0][0], 1200 / 2)
         self.assertEqual(draw_player.call_count, 2)
         self.assertEqual(draw_combat.call_count, 2)
         world.finalize()
@@ -105,8 +114,8 @@ class GameWorldTests(unittest.TestCase):
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=None,
-                y=None,
+                x=int(player.aim_x),
+                y=int(CANVAS_HEIGHT - player.aim_y),
             )
         )
         self.assertEqual(player.spirit, SPIRIT_START - 1)
@@ -119,6 +128,7 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertIsNotNone(world.spirit_mark)
         self.assertNotEqual(world.spirit_mark, previous_mark)
+        self.assertEqual(world.spirit_mark, (player.aim_x, player.aim_y))
         self.assertEqual(target.health, TARGET_HEALTH - 1)
         self.assertEqual(world.projectiles, [])
 
@@ -129,25 +139,25 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.x, world.spirit_mark[0])
         self.assertEqual(target.health, TARGET_HEALTH - 2)
         self.assertEqual(player.spirit, SPIRIT_START - 2)
-        self.assertEqual(player.jeol_cooldown_remaining, 5.0)
+        self.assertEqual(player.jeol_cooldown_remaining, 0.0)
         world.finalize()
 
-    def test_possessed_shot_leaves_mark_at_screen_edge_without_a_target(self):
+    def test_possessed_shot_stops_exactly_at_aimed_screen_edge(self):
         world = GameWorld()
         world.initialize()
         world.targets = []
         player = world.player
         player.switch_weapon()
         player.toggle_gun_mode()
-        player.aim_x = CANVAS_WIDTH + 100
+        player.aim_x = CANVAS_WIDTH
         player.aim_y = player.y + PLAYER_HEIGHT / 2
 
         world.handle_event(
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=None,
-                y=None,
+                x=int(player.aim_x),
+                y=int(CANVAS_HEIGHT - player.aim_y),
             )
         )
         for _ in range(120):
@@ -155,12 +165,14 @@ class GameWorldTests(unittest.TestCase):
             if world.spirit_mark is not None:
                 break
 
-        self.assertEqual(world.spirit_mark[0], CANVAS_WIDTH)
-        self.assertAlmostEqual(world.spirit_mark[1], player.y + PLAYER_HEIGHT / 2)
+        self.assertEqual(
+            world.spirit_mark,
+            (player.aim_x, player.aim_y),
+        )
         self.assertEqual(world.projectiles, [])
         world.finalize()
 
-    def test_possessed_shot_lands_on_the_floor(self):
+    def test_possessed_shot_stops_exactly_at_aimed_floor_position(self):
         world = GameWorld()
         world.initialize()
         world.targets = []
@@ -168,14 +180,14 @@ class GameWorldTests(unittest.TestCase):
         player.switch_weapon()
         player.toggle_gun_mode()
         player.aim_x = player.x + 80
-        player.aim_y = FLOOR_HEIGHT - 100
+        player.aim_y = FLOOR_HEIGHT
 
         world.handle_event(
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=None,
-                y=None,
+                x=int(player.aim_x),
+                y=int(CANVAS_HEIGHT - player.aim_y),
             )
         )
         for _ in range(120):
@@ -183,10 +195,7 @@ class GameWorldTests(unittest.TestCase):
             if world.spirit_mark is not None:
                 break
 
-        self.assertAlmostEqual(
-            world.spirit_mark[1],
-            FLOOR_HEIGHT + SPIRIT_MARK_SIZE / 2,
-        )
+        self.assertEqual(world.spirit_mark, (player.aim_x, FLOOR_HEIGHT))
         self.assertGreater(world.spirit_mark[0], player.x)
         self.assertEqual(world.projectiles, [])
         world.finalize()

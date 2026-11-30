@@ -1,7 +1,6 @@
 from pico2d import draw_rectangle
 
 from combat import (
-    PROJECTILE_SIZE,
     SPIRIT_MARK_SIZE,
     TrainingTarget,
     circle_overlaps_rectangle,
@@ -14,6 +13,7 @@ from player import (
     FLOOR_HEIGHT,
     GUN_MAGAZINE_SIZE,
     GUN_MODE_POSSESSED,
+    JEOL_COOLDOWN_DURATION,
     Player,
     PLAYER_HEIGHT,
     PLAYER_WIDTH,
@@ -22,6 +22,9 @@ from player import (
     WEAPON_GUN,
     WEAPON_SWORD,
 )
+
+JEOL_COOLDOWN_UI_WIDTH = 100
+JEOL_COOLDOWN_UI_HEIGHT = 12
 
 
 class GameWorld:
@@ -86,19 +89,62 @@ class GameWorld:
             projectile.draw()
         player = self._get_player()
         player.draw()
+        ammo_width = 16
+        ammo_spacing = 22
+        ammo_left = (
+            CANVAS_WIDTH
+            - 20
+            - (GUN_MAGAZINE_SIZE - 1) * ammo_spacing
+            - ammo_width
+        )
         for ammo_index in range(GUN_MAGAZINE_SIZE):
             color = (
                 (236, 201, 102)
                 if ammo_index < player.ammo
                 else (64, 69, 76)
             )
-            left = 20 + ammo_index * 22
+            left = ammo_left + ammo_index * ammo_spacing
             draw_rectangle(
                 left,
                 CANVAS_HEIGHT - 32,
                 left + 16,
                 CANVAS_HEIGHT - 20,
                 *color,
+                filled=True,
+            )
+        cooldown_ratio = min(
+            max(
+                1
+                - player.jeol_cooldown_remaining
+                / JEOL_COOLDOWN_DURATION,
+                0,
+            ),
+            1,
+        )
+        cooldown_left = (
+            ammo_left - 22 - 12 - JEOL_COOLDOWN_UI_WIDTH
+        )
+        cooldown_bottom = CANVAS_HEIGHT - 32
+        draw_rectangle(
+            cooldown_left,
+            cooldown_bottom,
+            cooldown_left + JEOL_COOLDOWN_UI_WIDTH,
+            cooldown_bottom + JEOL_COOLDOWN_UI_HEIGHT,
+            64,
+            69,
+            76,
+            filled=True,
+        )
+        cooldown_fill_width = JEOL_COOLDOWN_UI_WIDTH * cooldown_ratio
+        if cooldown_fill_width > 0:
+            draw_rectangle(
+                cooldown_left,
+                cooldown_bottom,
+                cooldown_left + cooldown_fill_width,
+                cooldown_bottom + JEOL_COOLDOWN_UI_HEIGHT,
+                168,
+                222,
+                255,
                 filled=True,
             )
         for spirit_index in range(SPIRIT_MAX):
@@ -123,9 +169,9 @@ class GameWorld:
                 else (244, 218, 112)
             )
             draw_rectangle(
-                140,
+                ammo_left - 22,
                 CANVAS_HEIGHT - 32,
-                156,
+                ammo_left - 6,
                 CANVAS_HEIGHT - 20,
                 *mode_color,
                 filled=True,
@@ -187,51 +233,49 @@ class GameWorld:
     def _update_projectiles(self, delta_time):
         active_projectiles = []
         for projectile in self.projectiles:
-            previous_x = projectile.x
-            previous_y = projectile.y
             projectile.update(delta_time)
+
+            if projectile.is_possessed:
+                if not projectile.has_hit_target:
+                    for target in self.targets:
+                        if target.is_alive and rectangles_overlap(
+                            projectile.bounds,
+                            target.bounds,
+                        ):
+                            target.take_damage(1)
+                            projectile.has_hit_target = True
+                            break
+
+                if projectile.has_reached_target or projectile.is_outside(
+                    CANVAS_WIDTH,
+                    CANVAS_HEIGHT,
+                ):
+                    self._place_spirit_mark(
+                        projectile.target_x,
+                        projectile.target_y,
+                    )
+                else:
+                    active_projectiles.append(projectile)
+                continue
+
+            if projectile.is_outside(CANVAS_WIDTH, CANVAS_HEIGHT):
+                continue
+
             hit_target = False
-            if not projectile.is_outside(CANVAS_WIDTH, CANVAS_HEIGHT):
-                for target in self.targets:
-                    if target.is_alive and rectangles_overlap(
-                        projectile.bounds,
-                        target.bounds,
-                    ):
-                        target.take_damage(1)
-                        if projectile.is_possessed:
-                            self._place_spirit_mark(projectile.x, projectile.y)
-                        hit_target = True
-                        break
+            for target in self.targets:
+                if target.is_alive and rectangles_overlap(
+                    projectile.bounds,
+                    target.bounds,
+                ):
+                    target.take_damage(1)
+                    hit_target = True
+                    break
 
             if hit_target:
                 continue
 
-            crossed_floor = (
-                projectile.is_possessed
-                and projectile.velocity_y < 0
-                and previous_y > FLOOR_HEIGHT + PROJECTILE_SIZE / 2
-                and projectile.y <= FLOOR_HEIGHT + PROJECTILE_SIZE / 2
-            )
-            if crossed_floor:
-                floor_contact_y = FLOOR_HEIGHT + PROJECTILE_SIZE / 2
-                floor_fraction = (
-                    previous_y - floor_contact_y
-                ) / (previous_y - projectile.y)
-                impact_x = previous_x + (
-                    projectile.x - previous_x
-                ) * floor_fraction
-                self._place_spirit_mark(
-                    impact_x,
-                    FLOOR_HEIGHT + SPIRIT_MARK_SIZE / 2,
-                )
-                continue
-
-            if projectile.is_outside(CANVAS_WIDTH, CANVAS_HEIGHT):
-                if projectile.is_possessed:
-                    self._place_spirit_mark(projectile.x, projectile.y)
-                continue
-
-            active_projectiles.append(projectile)
+            if not hit_target:
+                active_projectiles.append(projectile)
 
         self.projectiles = active_projectiles
 

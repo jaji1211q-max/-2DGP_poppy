@@ -234,7 +234,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.assertEqual(segment[1], mark_position)
         self.assertEqual(self.player.x, mark_position[0])
         self.assertEqual(self.player.spirit, SPIRIT_START - 1)
-        self.assertEqual(self.player.jeol_cooldown_remaining, 4.0)
+        self.assertEqual(self.player.jeol_cooldown_remaining, 0.0)
 
     def test_q_requests_jeol_only_when_the_sword_is_equipped(self):
         self.assertEqual(
