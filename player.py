@@ -1,4 +1,4 @@
-from math import sqrt
+from math import hypot, sqrt
 
 from pico2d import (
     SDL_BUTTON_LEFT,
@@ -25,8 +25,8 @@ from combat import Projectile
 
 CANVAS_WIDTH = 1200
 CANVAS_HEIGHT = 900
-PLAYER_WIDTH = 40
-PLAYER_HEIGHT = 90
+PLAYER_WIDTH = 20
+PLAYER_HEIGHT = 45
 BASE_PLAYER_MOVE_SPEED = CANVAS_WIDTH / 7
 PLAYER_MOVE_SPEED_MULTIPLIER = 2.5
 PLAYER_MOVE_SPEED = BASE_PLAYER_MOVE_SPEED * PLAYER_MOVE_SPEED_MULTIPLIER
@@ -176,14 +176,29 @@ class Player:
                 CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
             )
         else:
+            direction_x = self.aim_x - start[0]
+            direction_y = self.aim_y - start[1]
+            direction_length = hypot(direction_x, direction_y)
+            if direction_length == 0:
+                direction_x = self.facing_direction
+                direction_y = 0
+                direction_length = 1
             end_x = min(
                 max(
-                    self.x + self.facing_direction * JEOL_DASH_DISTANCE,
+                    start[0]
+                    + direction_x * JEOL_DASH_DISTANCE / direction_length,
                     PLAYER_WIDTH / 2,
                 ),
                 CANVAS_WIDTH - PLAYER_WIDTH / 2,
             )
-            end_y = start[1]
+            end_y = min(
+                max(
+                    start[1]
+                    + direction_y * JEOL_DASH_DISTANCE / direction_length,
+                    FLOOR_HEIGHT + PLAYER_HEIGHT / 2,
+                ),
+                CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
+            )
 
         if not self.spend_spirit(SPIRIT_COST):
             return None

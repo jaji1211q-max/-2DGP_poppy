@@ -52,6 +52,10 @@ class PlayerMovementTests(unittest.TestCase):
     def send_key(self, event_type, key):
         self.player.handle_event(SimpleNamespace(type=event_type, key=key))
 
+    def test_player_size_is_half_of_the_original_rectangle(self):
+        self.assertEqual(PLAYER_WIDTH, 20)
+        self.assertEqual(PLAYER_HEIGHT, 45)
+
     def test_horizontal_movement_matches_planned_speed(self):
         self.send_key(SDL_KEYDOWN, SDLK_d)
         self.player.update(1.0)
@@ -201,6 +205,17 @@ class PlayerMovementTests(unittest.TestCase):
             JEOL_COOLDOWN_DURATION,
         )
         self.assertIsNone(self.player.start_jeol())
+
+    def test_jeol_dashes_toward_mouse_instead_of_facing_direction(self):
+        self.player.facing_direction = -1
+        start = (self.player.x, self.player.y + PLAYER_HEIGHT / 2)
+        self.player.aim_x = start[0] + 3
+        self.player.aim_y = start[1] + 4
+
+        segment = self.player.start_jeol()
+
+        self.assertEqual(segment[1], (start[0] + 216, start[1] + 288))
+        self.assertEqual(self.player.facing_direction, -1)
 
     def test_jeol_does_not_move_or_spend_when_spirit_is_empty(self):
         start_x = self.player.x
