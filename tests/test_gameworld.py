@@ -11,7 +11,12 @@ from pico2d import (
     SDLK_q,
     SDL_BUTTON_LEFT,
 )
-from combat import TARGET_HEIGHT, TARGET_HEALTH, TrainingTarget
+from combat import (
+    SPIRIT_MARK_SIZE,
+    TARGET_HEIGHT,
+    TARGET_HEALTH,
+    TrainingTarget,
+)
 from gameworld import GameWorld
 from player import (
     CANVAS_WIDTH,
@@ -152,6 +157,37 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(world.spirit_mark[0], CANVAS_WIDTH)
         self.assertAlmostEqual(world.spirit_mark[1], player.y + PLAYER_HEIGHT / 2)
+        self.assertEqual(world.projectiles, [])
+        world.finalize()
+
+    def test_possessed_shot_lands_on_the_floor(self):
+        world = GameWorld()
+        world.initialize()
+        world.targets = []
+        player = world.player
+        player.switch_weapon()
+        player.toggle_gun_mode()
+        player.aim_x = player.x + 80
+        player.aim_y = FLOOR_HEIGHT - 100
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=None,
+                y=None,
+            )
+        )
+        for _ in range(120):
+            world.update(1 / 60)
+            if world.spirit_mark is not None:
+                break
+
+        self.assertAlmostEqual(
+            world.spirit_mark[1],
+            FLOOR_HEIGHT + SPIRIT_MARK_SIZE / 2,
+        )
+        self.assertGreater(world.spirit_mark[0], player.x)
         self.assertEqual(world.projectiles, [])
         world.finalize()
 

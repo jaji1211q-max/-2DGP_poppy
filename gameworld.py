@@ -1,6 +1,7 @@
 from pico2d import draw_rectangle
 
 from combat import (
+    PROJECTILE_SIZE,
     SPIRIT_MARK_SIZE,
     TrainingTarget,
     circle_overlaps_rectangle,
@@ -186,26 +187,51 @@ class GameWorld:
     def _update_projectiles(self, delta_time):
         active_projectiles = []
         for projectile in self.projectiles:
+            previous_x = projectile.x
+            previous_y = projectile.y
             projectile.update(delta_time)
+            hit_target = False
+            if not projectile.is_outside(CANVAS_WIDTH, CANVAS_HEIGHT):
+                for target in self.targets:
+                    if target.is_alive and rectangles_overlap(
+                        projectile.bounds,
+                        target.bounds,
+                    ):
+                        target.take_damage(1)
+                        if projectile.is_possessed:
+                            self._place_spirit_mark(projectile.x, projectile.y)
+                        hit_target = True
+                        break
+
+            if hit_target:
+                continue
+
+            crossed_floor = (
+                projectile.is_possessed
+                and projectile.velocity_y < 0
+                and previous_y > FLOOR_HEIGHT + PROJECTILE_SIZE / 2
+                and projectile.y <= FLOOR_HEIGHT + PROJECTILE_SIZE / 2
+            )
+            if crossed_floor:
+                floor_contact_y = FLOOR_HEIGHT + PROJECTILE_SIZE / 2
+                floor_fraction = (
+                    previous_y - floor_contact_y
+                ) / (previous_y - projectile.y)
+                impact_x = previous_x + (
+                    projectile.x - previous_x
+                ) * floor_fraction
+                self._place_spirit_mark(
+                    impact_x,
+                    FLOOR_HEIGHT + SPIRIT_MARK_SIZE / 2,
+                )
+                continue
+
             if projectile.is_outside(CANVAS_WIDTH, CANVAS_HEIGHT):
                 if projectile.is_possessed:
                     self._place_spirit_mark(projectile.x, projectile.y)
                 continue
 
-            hit_target = False
-            for target in self.targets:
-                if target.is_alive and rectangles_overlap(
-                    projectile.bounds,
-                    target.bounds,
-                ):
-                    target.take_damage(1)
-                    if projectile.is_possessed:
-                        self._place_spirit_mark(projectile.x, projectile.y)
-                    hit_target = True
-                    break
-
-            if not hit_target:
-                active_projectiles.append(projectile)
+            active_projectiles.append(projectile)
 
         self.projectiles = active_projectiles
 
