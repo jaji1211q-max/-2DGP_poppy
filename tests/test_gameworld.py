@@ -7,14 +7,19 @@ from pico2d import (
     SDL_MOUSEBUTTONDOWN,
     SDL_MOUSEWHEEL,
     SDLK_d,
+    SDLK_e,
+    SDLK_q,
     SDL_BUTTON_LEFT,
 )
 from combat import TARGET_HEIGHT, TARGET_HEALTH, TrainingTarget
 from gameworld import GameWorld
 from player import (
+    CANVAS_WIDTH,
+    JEOL_DASH_DISTANCE,
     FLOOR_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_MOVE_SPEED,
+    SPIRIT_START,
     WEAPON_GUN,
 )
 
@@ -50,7 +55,7 @@ class GameWorldTests(unittest.TestCase):
             70,
             filled=True,
         )
-        self.assertEqual(draw_floor.call_count, 6)
+        self.assertEqual(draw_floor.call_count, 11)
         self.assertEqual(draw_player.call_count, 2)
         self.assertEqual(draw_combat.call_count, 2)
         world.finalize()
@@ -75,6 +80,98 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(target.health, 0)
         self.assertFalse(target.is_alive)
+        world.finalize()
+
+    def test_possessed_shot_marks_impact_and_jeol_uses_mark_without_cooldown(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        target = world.targets[0]
+        target.x = player.x + 200
+        target.y = FLOOR_HEIGHT
+        player.aim_x = target.x
+        player.aim_y = target.y + TARGET_HEIGHT / 2
+        previous_mark = (20, 20)
+        world.spirit_mark = previous_mark
+
+        world.handle_event(SimpleNamespace(type=SDL_MOUSEWHEEL, x=0, y=1))
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_e))
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=None,
+                y=None,
+            )
+        )
+        self.assertEqual(player.spirit, SPIRIT_START - 1)
+        self.assertTrue(world.projectiles[0].is_possessed)
+
+        for _ in range(30):
+            world.update(1 / 60)
+            if world.spirit_mark != previous_mark:
+                break
+
+        self.assertIsNotNone(world.spirit_mark)
+        self.assertNotEqual(world.spirit_mark, previous_mark)
+        self.assertEqual(target.health, TARGET_HEALTH - 1)
+        self.assertEqual(world.projectiles, [])
+
+        world.handle_event(SimpleNamespace(type=SDL_MOUSEWHEEL, x=0, y=-1))
+        player.jeol_cooldown_remaining = 5.0
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(player.x, world.spirit_mark[0])
+        self.assertEqual(target.health, TARGET_HEALTH - 2)
+        self.assertEqual(player.spirit, SPIRIT_START - 2)
+        self.assertEqual(player.jeol_cooldown_remaining, 5.0)
+        world.finalize()
+
+    def test_possessed_shot_leaves_mark_at_screen_edge_without_a_target(self):
+        world = GameWorld()
+        world.initialize()
+        world.targets = []
+        player = world.player
+        player.switch_weapon()
+        player.toggle_gun_mode()
+        player.aim_x = CANVAS_WIDTH + 100
+        player.aim_y = player.y + PLAYER_HEIGHT / 2
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=None,
+                y=None,
+            )
+        )
+        for _ in range(120):
+            world.update(1 / 60)
+            if world.spirit_mark is not None:
+                break
+
+        self.assertEqual(world.spirit_mark[0], CANVAS_WIDTH)
+        self.assertAlmostEqual(world.spirit_mark[1], player.y + PLAYER_HEIGHT / 2)
+        self.assertEqual(world.projectiles, [])
+        world.finalize()
+
+    def test_jeol_hits_only_targets_along_its_dash_and_sword_kills_restore_spirit(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        player.spirit = 4
+        start_x = player.x
+        target_on_path = TrainingTarget(start_x + 120, FLOOR_HEIGHT)
+        target_off_path = TrainingTarget(start_x + 120, FLOOR_HEIGHT + 300)
+        target_on_path.health = 1
+        world.targets = [target_on_path, target_off_path]
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(player.x, start_x + JEOL_DASH_DISTANCE)
+        self.assertFalse(target_on_path.is_alive)
+        self.assertEqual(target_off_path.health, TARGET_HEALTH)
+        self.assertEqual(player.spirit, 4)
         world.finalize()
 
     def test_air_sword_attack_hits_all_directions_but_not_outside_its_circle(self):

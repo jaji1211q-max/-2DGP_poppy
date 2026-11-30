@@ -8,6 +8,7 @@ TARGET_HEIGHT = 72
 TARGET_HEALTH = 3
 PROJECTILE_SIZE = 10
 PROJECTILE_SPEED = 900.0
+SPIRIT_MARK_SIZE = 24
 
 
 def rectangles_overlap(first, second):
@@ -27,6 +28,33 @@ def circle_overlaps_rectangle(circle, rectangle):
     distance_x = center_x - closest_x
     distance_y = center_y - closest_y
     return distance_x**2 + distance_y**2 <= radius**2
+
+
+def segment_intersects_rectangle(start, end, rectangle):
+    start_x, start_y = start
+    end_x, end_y = end
+    left, bottom, right, top = rectangle
+    delta_x = end_x - start_x
+    delta_y = end_y - start_y
+
+    def axis_interval(origin, delta, minimum, maximum):
+        if delta == 0:
+            if minimum <= origin <= maximum:
+                return 0.0, 1.0
+            return None
+
+        first = (minimum - origin) / delta
+        second = (maximum - origin) / delta
+        return min(first, second), max(first, second)
+
+    x_interval = axis_interval(start_x, delta_x, left, right)
+    y_interval = axis_interval(start_y, delta_y, bottom, top)
+    if x_interval is None or y_interval is None:
+        return False
+
+    entry = max(0.0, x_interval[0], y_interval[0])
+    exit = min(1.0, x_interval[1], y_interval[1])
+    return entry <= exit
 
 
 class TrainingTarget:
@@ -85,7 +113,15 @@ class TrainingTarget:
 
 
 class Projectile:
-    def __init__(self, x, y, target_x, target_y, facing_direction):
+    def __init__(
+        self,
+        x,
+        y,
+        target_x,
+        target_y,
+        facing_direction,
+        is_possessed=False,
+    ):
         direction_x = target_x - x
         direction_y = target_y - y
         distance = hypot(direction_x, direction_y)
@@ -96,6 +132,7 @@ class Projectile:
 
         self.x = x
         self.y = y
+        self.is_possessed = is_possessed
         self.velocity_x = direction_x * PROJECTILE_SPEED / distance
         self.velocity_y = direction_y * PROJECTILE_SPEED / distance
 
@@ -126,13 +163,16 @@ class Projectile:
 
     def draw(self):
         half_size = PROJECTILE_SIZE / 2
+        color = (
+            (166, 112, 224)
+            if self.is_possessed
+            else (244, 218, 112)
+        )
         draw_rectangle(
             self.x - half_size,
             self.y - half_size,
             self.x + half_size,
             self.y + half_size,
-            244,
-            218,
-            112,
+            *color,
             filled=True,
         )

@@ -9,11 +9,14 @@ from pico2d import (
     SDL_MOUSEWHEEL,
     SDLK_a,
     SDLK_d,
+    SDLK_e,
     SDLK_LEFT,
+    SDLK_q,
     SDLK_RIGHT,
     SDLK_r,
     SDLK_SPACE,
     draw_circle,
+    draw_line,
     draw_rectangle,
 )
 
@@ -28,6 +31,9 @@ BASE_PLAYER_MOVE_SPEED = CANVAS_WIDTH / 7
 PLAYER_MOVE_SPEED_MULTIPLIER = 2.5
 PLAYER_MOVE_SPEED = BASE_PLAYER_MOVE_SPEED * PLAYER_MOVE_SPEED_MULTIPLIER
 FLOOR_HEIGHT = 80
+SPIRIT_MAX = 5
+SPIRIT_START = 3
+SPIRIT_COST = 1
 JUMP_HEIGHT = PLAYER_HEIGHT * 3
 GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
@@ -38,6 +44,9 @@ SWORD_FINISHER_WIDTH = 56
 SWORD_FINISHER_HEIGHT = 132
 SWORD_ATTACK_DURATION = 0.14
 SWORD_COMBO_WINDOW = 0.65
+JEOL_DASH_DISTANCE = 360
+JEOL_COOLDOWN_DURATION = 1.0
+JEOL_TRAIL_DURATION = 0.14
 GUN_MAGAZINE_SIZE = 5
 GUN_RELOAD_DURATION = 1.0
 
@@ -45,6 +54,9 @@ LEFT_KEYS = (SDLK_a, SDLK_LEFT)
 RIGHT_KEYS = (SDLK_d, SDLK_RIGHT)
 WEAPON_SWORD = "sword"
 WEAPON_GUN = "gun"
+GUN_MODE_NORMAL = "normal"
+GUN_MODE_POSSESSED = "possessed"
+SPELL_JEOL = "jeol"
 
 
 class Player:
@@ -57,6 +69,8 @@ class Player:
         self.facing_direction = 1
         self.pressed_keys = set()
         self.weapon = WEAPON_SWORD
+        self.gun_mode = GUN_MODE_NORMAL
+        self.spirit = SPIRIT_START
         self.aim_x = CANVAS_WIDTH * 3 / 4
         self.aim_y = FLOOR_HEIGHT + PLAYER_HEIGHT / 2
         self.combo_index = 0
@@ -65,17 +79,29 @@ class Player:
         self.sword_attack_circle = None
         self.sword_attack_time_remaining = 0.0
         self.air_attack_used = False
+        self.jeol_cooldown_remaining = 0.0
+        self.jeol_attack_segment = None
+        self.jeol_trail_time_remaining = 0.0
         self.ammo = GUN_MAGAZINE_SIZE
         self.is_reloading = False
         self.reload_time_remaining = 0.0
 
     def handle_event(self, event):
         if event.type == SDL_KEYDOWN:
+            was_pressed = event.key in self.pressed_keys
             self.pressed_keys.add(event.key)
             if event.key == SDLK_SPACE:
                 self.jump()
             elif event.key == SDLK_r and self.weapon == WEAPON_GUN:
                 self.start_reload()
+            elif event.key == SDLK_e and not was_pressed:
+                self.toggle_gun_mode()
+            elif (
+                event.key == SDLK_q
+                and not was_pressed
+                and self.weapon == WEAPON_SWORD
+            ):
+                return SPELL_JEOL
         elif event.type == SDL_KEYUP:
             self.pressed_keys.discard(event.key)
         elif event.type == SDL_MOUSEMOTION:
@@ -103,6 +129,81 @@ class Player:
         self.weapon = (
             WEAPON_GUN if self.weapon == WEAPON_SWORD else WEAPON_SWORD
         )
+
+    def toggle_gun_mode(self):
+        if self.weapon != WEAPON_GUN:
+            return False
+        self.gun_mode = (
+            GUN_MODE_NORMAL
+            if self.gun_mode == GUN_MODE_POSSESSED
+            else GUN_MODE_POSSESSED
+        )
+        return True
+
+    def gain_spirit(self, amount=1):
+        if amount <= 0:
+            raise ValueError("amount must be positive")
+        previous_spirit = self.spirit
+        self.spirit = min(SPIRIT_MAX, self.spirit + amount)
+        return self.spirit - previous_spirit
+
+    def spend_spirit(self, amount=SPIRIT_COST):
+        if amount <= 0:
+            raise ValueError("amount must be positive")
+        if self.spirit < amount:
+            return False
+        self.spirit -= amount
+        return True
+
+    def start_jeol(self, mark_position=None):
+        if self.weapon != WEAPON_SWORD:
+            return None
+        has_mark_target = mark_position is not None
+        if not has_mark_target and self.jeol_cooldown_remaining > 0:
+            return None
+        if self.spirit < SPIRIT_COST:
+            return None
+
+        start = (self.x, self.y + PLAYER_HEIGHT / 2)
+        if has_mark_target:
+            target_x, target_y = mark_position
+            end_x = min(
+                max(target_x, PLAYER_WIDTH / 2),
+                CANVAS_WIDTH - PLAYER_WIDTH / 2,
+            )
+            end_y = min(
+                max(target_y, FLOOR_HEIGHT + PLAYER_HEIGHT / 2),
+                CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
+            )
+        else:
+            end_x = min(
+                max(
+                    self.x + self.facing_direction * JEOL_DASH_DISTANCE,
+                    PLAYER_WIDTH / 2,
+                ),
+                CANVAS_WIDTH - PLAYER_WIDTH / 2,
+            )
+            end_y = start[1]
+
+        if not self.spend_spirit(SPIRIT_COST):
+            return None
+
+        end = (end_x, end_y)
+        self.x = end_x
+        self.y = end_y - PLAYER_HEIGHT / 2
+        self.jeol_attack_segment = (start, end)
+        self.jeol_trail_time_remaining = JEOL_TRAIL_DURATION
+        if not has_mark_target:
+            self.jeol_cooldown_remaining = JEOL_COOLDOWN_DURATION
+
+        self.vertical_velocity = 0.0
+        self.is_grounded = self.y <= FLOOR_HEIGHT
+        if self.is_grounded:
+            self.y = FLOOR_HEIGHT
+            self.jump_count = 0
+        else:
+            self.jump_count = max(1, self.jump_count)
+        return self.jeol_attack_segment
 
     def start_sword_attack(self):
         if self.weapon != WEAPON_SWORD:
@@ -160,6 +261,10 @@ class Player:
         if self.weapon != WEAPON_GUN or self.is_reloading or self.ammo <= 0:
             return None
 
+        is_possessed = self.gun_mode == GUN_MODE_POSSESSED
+        if is_possessed and not self.spend_spirit(SPIRIT_COST):
+            return None
+
         self.ammo -= 1
         projectile = Projectile(
             self.x,
@@ -167,6 +272,7 @@ class Player:
             self.aim_x,
             self.aim_y,
             self.facing_direction,
+            is_possessed=is_possessed,
         )
         if self.ammo == 0:
             self.start_reload()
@@ -266,6 +372,14 @@ class Player:
                 a=160,
                 filled=True,
             )
+        if self.jeol_attack_segment is not None:
+            draw_line(
+                *self.jeol_attack_segment[0],
+                *self.jeol_attack_segment[1],
+                168,
+                222,
+                255,
+            )
 
     def _set_aim(self, x, y):
         if x is None or y is None:
@@ -285,6 +399,16 @@ class Player:
             0.0,
             self.sword_attack_time_remaining - delta_time,
         )
+        self.jeol_cooldown_remaining = max(
+            0.0,
+            self.jeol_cooldown_remaining - delta_time,
+        )
+        self.jeol_trail_time_remaining = max(
+            0.0,
+            self.jeol_trail_time_remaining - delta_time,
+        )
+        if self.jeol_trail_time_remaining == 0:
+            self.jeol_attack_segment = None
         if self.sword_attack_time_remaining == 0:
             self.sword_attack_bounds = None
             self.sword_attack_circle = None

@@ -10,7 +10,9 @@ from pico2d import (
     SDL_MOUSEWHEEL,
     SDLK_a,
     SDLK_d,
+    SDLK_e,
     SDLK_LEFT,
+    SDLK_q,
     SDLK_RIGHT,
     SDLK_SPACE,
 )
@@ -20,7 +22,11 @@ from player import (
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
     GUN_MAGAZINE_SIZE,
+    GUN_MODE_NORMAL,
+    GUN_MODE_POSSESSED,
     GUN_RELOAD_DURATION,
+    JEOL_COOLDOWN_DURATION,
+    JEOL_DASH_DISTANCE,
     JUMP_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_MOVE_SPEED,
@@ -31,6 +37,9 @@ from player import (
     SWORD_COMBO_WINDOW,
     SWORD_FINISHER_HEIGHT,
     SWORD_FINISHER_WIDTH,
+    SPIRIT_MAX,
+    SPIRIT_START,
+    SPELL_JEOL,
     WEAPON_GUN,
     WEAPON_SWORD,
 )
@@ -143,6 +152,86 @@ class PlayerMovementTests(unittest.TestCase):
         )
         self.assertEqual(self.player.weapon, WEAPON_SWORD)
 
+    def test_spirit_starts_at_three_and_is_capped_at_five(self):
+        self.assertEqual(self.player.spirit, SPIRIT_START)
+        self.assertEqual(self.player.gain_spirit(5), SPIRIT_MAX - SPIRIT_START)
+        self.assertEqual(self.player.spirit, SPIRIT_MAX)
+        self.assertTrue(self.player.spend_spirit())
+        self.assertEqual(self.player.spirit, SPIRIT_MAX - 1)
+
+    def test_gun_mode_toggles_only_while_the_gun_is_equipped(self):
+        self.assertFalse(self.player.toggle_gun_mode())
+        self.assertEqual(self.player.gun_mode, GUN_MODE_NORMAL)
+
+        self.player.switch_weapon()
+        self.send_key(SDL_KEYDOWN, SDLK_e)
+        self.assertEqual(self.player.gun_mode, GUN_MODE_POSSESSED)
+        self.send_key(SDL_KEYDOWN, SDLK_e)
+        self.assertEqual(self.player.gun_mode, GUN_MODE_POSSESSED)
+
+        self.send_key(SDL_KEYUP, SDLK_e)
+        self.send_key(SDL_KEYDOWN, SDLK_e)
+        self.assertEqual(self.player.gun_mode, GUN_MODE_NORMAL)
+
+    def test_possessed_gunshot_spends_spirit_and_ammo(self):
+        self.player.switch_weapon()
+        self.player.toggle_gun_mode()
+
+        projectile = self.player.create_gun_projectile()
+
+        self.assertTrue(projectile.is_possessed)
+        self.assertEqual(self.player.spirit, SPIRIT_START - 1)
+        self.assertEqual(self.player.ammo, GUN_MAGAZINE_SIZE - 1)
+
+        self.player.spirit = 0
+        ammo_before = self.player.ammo
+        self.assertIsNone(self.player.create_gun_projectile())
+        self.assertEqual(self.player.ammo, ammo_before)
+
+    def test_jeol_dashes_forward_spends_spirit_and_starts_cooldown(self):
+        start = (self.player.x, self.player.y + PLAYER_HEIGHT / 2)
+
+        segment = self.player.start_jeol()
+
+        self.assertEqual(segment, (start, (start[0] + JEOL_DASH_DISTANCE, start[1])))
+        self.assertEqual(self.player.x, start[0] + JEOL_DASH_DISTANCE)
+        self.assertEqual(self.player.spirit, SPIRIT_START - 1)
+        self.assertEqual(
+            self.player.jeol_cooldown_remaining,
+            JEOL_COOLDOWN_DURATION,
+        )
+        self.assertIsNone(self.player.start_jeol())
+
+    def test_jeol_does_not_move_or_spend_when_spirit_is_empty(self):
+        start_x = self.player.x
+        self.player.spirit = 0
+
+        self.assertIsNone(self.player.start_jeol())
+        self.assertEqual(self.player.x, start_x)
+        self.assertEqual(self.player.jeol_cooldown_remaining, 0)
+
+    def test_mark_targeted_jeol_ignores_cooldown(self):
+        self.player.jeol_cooldown_remaining = 4.0
+        mark_position = (self.player.x - 100, self.player.y + PLAYER_HEIGHT / 2)
+
+        segment = self.player.start_jeol(mark_position)
+
+        self.assertEqual(segment[1], mark_position)
+        self.assertEqual(self.player.x, mark_position[0])
+        self.assertEqual(self.player.spirit, SPIRIT_START - 1)
+        self.assertEqual(self.player.jeol_cooldown_remaining, 4.0)
+
+    def test_q_requests_jeol_only_when_the_sword_is_equipped(self):
+        self.assertEqual(
+            self.player.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q)),
+            SPELL_JEOL,
+        )
+        self.send_key(SDL_KEYUP, SDLK_q)
+        self.player.switch_weapon()
+        self.assertIsNone(
+            self.player.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+        )
+
     def test_ground_sword_attacks_form_a_three_hit_combo(self):
         first = self.player.start_sword_attack()
         self.assertIsNotNone(first)
@@ -221,6 +310,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.assertEqual(self.player.ammo, 0)
         self.assertTrue(self.player.is_reloading)
         self.assertIsNone(self.player.create_gun_projectile())
+        self.assertEqual(self.player.spirit, SPIRIT_START)
 
     def test_empty_magazine_automatically_reloads(self):
         self.player.switch_weapon()
@@ -300,6 +390,23 @@ class PlayerMovementTests(unittest.TestCase):
             68,
             a=160,
             filled=True,
+        )
+
+    def test_draws_jeol_path(self):
+        attack_segment = self.player.start_jeol()
+
+        with (
+            patch("player.draw_rectangle"),
+            patch("player.draw_line") as draw_line,
+        ):
+            self.player.draw()
+
+        draw_line.assert_called_once_with(
+            *attack_segment[0],
+            *attack_segment[1],
+            168,
+            222,
+            255,
         )
 
 

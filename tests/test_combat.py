@@ -7,6 +7,7 @@ from combat import (
     TrainingTarget,
     circle_overlaps_rectangle,
     rectangles_overlap,
+    segment_intersects_rectangle,
 )
 
 
@@ -51,6 +52,13 @@ class CombatTests(unittest.TestCase):
         self.assertTrue(circle_overlaps_rectangle(circle, (9, -2, 15, 2)))
         self.assertTrue(circle_overlaps_rectangle(circle, (10, 0, 14, 4)))
         self.assertFalse(circle_overlaps_rectangle(circle, (11, 11, 14, 14)))
+
+    def test_segment_intersection_finds_targets_crossed_by_a_dash(self):
+        bounds = (40, 40, 60, 60)
+
+        self.assertTrue(segment_intersects_rectangle((0, 50), (100, 50), bounds))
+        self.assertTrue(segment_intersects_rectangle((50, 0), (50, 100), bounds))
+        self.assertFalse(segment_intersects_rectangle((0, 30), (100, 30), bounds))
 
 
 if __name__ == "__main__":
