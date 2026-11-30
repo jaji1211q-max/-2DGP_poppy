@@ -25,6 +25,16 @@ from player import (
 
 JEOL_COOLDOWN_UI_WIDTH = 100
 JEOL_COOLDOWN_UI_HEIGHT = 12
+HUD_MARGIN = 20
+HUD_PIP_WIDTH = 16
+HUD_PIP_SPACING = 22
+HUD_BAR_HEIGHT = 12
+HUD_ROW_GAP = 10
+HUD_SPIRIT_BOTTOM = CANVAS_HEIGHT - HUD_MARGIN - HUD_BAR_HEIGHT
+HUD_ACTION_BOTTOM = HUD_SPIRIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
+HUD_COOLDOWN_LEFT = HUD_MARGIN
+HUD_GUN_MODE_LEFT = HUD_COOLDOWN_LEFT + JEOL_COOLDOWN_UI_WIDTH + 12
+HUD_AMMO_LEFT = HUD_GUN_MODE_LEFT + HUD_PIP_WIDTH + 6
 
 
 class GameWorld:
@@ -89,26 +99,19 @@ class GameWorld:
             projectile.draw()
         player = self._get_player()
         player.draw()
-        ammo_width = 16
-        ammo_spacing = 22
-        ammo_left = (
-            CANVAS_WIDTH
-            - 20
-            - (GUN_MAGAZINE_SIZE - 1) * ammo_spacing
-            - ammo_width
-        )
+        ammo_left = HUD_AMMO_LEFT
         for ammo_index in range(GUN_MAGAZINE_SIZE):
             color = (
                 (236, 201, 102)
                 if ammo_index < player.ammo
                 else (64, 69, 76)
             )
-            left = ammo_left + ammo_index * ammo_spacing
+            left = ammo_left + ammo_index * HUD_PIP_SPACING
             draw_rectangle(
                 left,
-                CANVAS_HEIGHT - 32,
-                left + 16,
-                CANVAS_HEIGHT - 20,
+                HUD_ACTION_BOTTOM,
+                left + HUD_PIP_WIDTH,
+                HUD_ACTION_BOTTOM + HUD_BAR_HEIGHT,
                 *color,
                 filled=True,
             )
@@ -121,10 +124,8 @@ class GameWorld:
             ),
             1,
         )
-        cooldown_left = (
-            ammo_left - 22 - 12 - JEOL_COOLDOWN_UI_WIDTH
-        )
-        cooldown_bottom = CANVAS_HEIGHT - 32
+        cooldown_left = HUD_COOLDOWN_LEFT
+        cooldown_bottom = HUD_ACTION_BOTTOM
         draw_rectangle(
             cooldown_left,
             cooldown_bottom,
@@ -153,12 +154,12 @@ class GameWorld:
                 if spirit_index < player.spirit
                 else (64, 69, 76)
             )
-            left = 20 + spirit_index * 22
+            left = HUD_MARGIN + spirit_index * HUD_PIP_SPACING
             draw_rectangle(
                 left,
-                CANVAS_HEIGHT - 56,
-                left + 16,
-                CANVAS_HEIGHT - 44,
+                HUD_SPIRIT_BOTTOM,
+                left + HUD_PIP_WIDTH,
+                HUD_SPIRIT_BOTTOM + HUD_BAR_HEIGHT,
                 *color,
                 filled=True,
             )
@@ -169,10 +170,10 @@ class GameWorld:
                 else (244, 218, 112)
             )
             draw_rectangle(
-                ammo_left - 22,
-                CANVAS_HEIGHT - 32,
-                ammo_left - 6,
-                CANVAS_HEIGHT - 20,
+                HUD_GUN_MODE_LEFT,
+                HUD_ACTION_BOTTOM,
+                HUD_GUN_MODE_LEFT + HUD_PIP_WIDTH,
+                HUD_ACTION_BOTTOM + HUD_BAR_HEIGHT,
                 *mode_color,
                 filled=True,
             )

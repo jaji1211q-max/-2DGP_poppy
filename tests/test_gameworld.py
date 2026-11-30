@@ -69,11 +69,38 @@ class GameWorldTests(unittest.TestCase):
             cooldown_fills[0][2] - cooldown_fills[0][0],
             50,
         )
-        self.assertGreater(cooldown_fills[0][0], 1200 / 2)
+        self.assertLess(cooldown_fills[0][0], CANVAS_WIDTH / 2)
+        self.assertGreater(cooldown_fills[0][1], CANVAS_HEIGHT / 2)
         self.assertEqual(draw_player.call_count, 2)
         self.assertEqual(draw_combat.call_count, 2)
         world.finalize()
         self.assertIsNone(world.player)
+
+    def test_all_hud_elements_are_grouped_in_the_upper_left(self):
+        world = GameWorld()
+        world.initialize()
+        world.player.switch_weapon()
+
+        with (
+            patch("gameworld.draw_rectangle") as draw_ui,
+            patch("player.draw_rectangle"),
+            patch("combat.draw_rectangle"),
+        ):
+            world.draw()
+
+        hud_draws = [
+            call.args
+            for call in draw_ui.call_args_list
+            if call.args[:4] != (0, 0, CANVAS_WIDTH, FLOOR_HEIGHT)
+        ]
+        self.assertTrue(hud_draws)
+        for left, bottom, right, top, *_ in hud_draws:
+            self.assertGreaterEqual(left, 20)
+            self.assertGreaterEqual(bottom, CANVAS_HEIGHT / 2)
+            self.assertLess(right, CANVAS_WIDTH / 2)
+            self.assertLessEqual(top, CANVAS_HEIGHT - 20)
+
+        world.finalize()
 
     def test_sword_attack_damages_the_front_training_target(self):
         world = GameWorld()
