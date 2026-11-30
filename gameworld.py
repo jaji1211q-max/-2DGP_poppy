@@ -208,9 +208,13 @@ class GameWorld:
                 self._damage_target_with_sword(player, target)
 
     def _resolve_jeol(self, player):
-        attack_segment = player.start_jeol(self.spirit_mark)
+        mark_position = self.spirit_mark
+        attack_segment = player.start_jeol(mark_position)
         if attack_segment is None:
             return
+
+        if mark_position is not None:
+            self.spirit_mark = None
 
         start, end = attack_segment
         for target in self.targets:

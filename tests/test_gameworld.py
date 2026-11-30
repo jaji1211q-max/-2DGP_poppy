@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from pico2d import (
     SDL_KEYDOWN,
+    SDL_KEYUP,
     SDL_MOUSEBUTTONDOWN,
     SDL_MOUSEWHEEL,
     SDLK_d,
@@ -160,13 +161,57 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(world.projectiles, [])
 
         world.handle_event(SimpleNamespace(type=SDL_MOUSEWHEEL, x=0, y=-1))
+        mark_position = world.spirit_mark
         player.jeol_cooldown_remaining = 5.0
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
-        self.assertEqual(player.x, world.spirit_mark[0])
+        self.assertEqual(player.x, mark_position[0])
+        self.assertIsNone(world.spirit_mark)
         self.assertEqual(target.health, TARGET_HEALTH - 2)
         self.assertEqual(player.spirit, SPIRIT_START - 2)
         self.assertEqual(player.jeol_cooldown_remaining, 0.0)
+        world.finalize()
+
+    def test_jeol_consumes_mark_and_next_dash_uses_mouse_aim(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        mark_position = (950, 250)
+        world.spirit_mark = mark_position
+        player.aim_x, player.aim_y = (200, mark_position[1])
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(
+            (player.x, player.y + PLAYER_HEIGHT / 2),
+            mark_position,
+        )
+        self.assertIsNone(world.spirit_mark)
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_q))
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(
+            (player.x, player.y + PLAYER_HEIGHT / 2),
+            (mark_position[0] - JEOL_DASH_DISTANCE, mark_position[1]),
+        )
+        self.assertEqual(player.jeol_cooldown_remaining, JEOL_COOLDOWN_DURATION)
+        world.finalize()
+
+    def test_jeol_keeps_mark_when_spirit_is_insufficient(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        mark_position = (950, 250)
+        world.spirit_mark = mark_position
+        player.spirit = 0
+        start_position = (player.x, player.y)
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(world.spirit_mark, mark_position)
+        self.assertEqual((player.x, player.y), start_position)
+        self.assertEqual(player.jeol_cooldown_remaining, 0)
         world.finalize()
 
     def test_possessed_shot_stops_exactly_at_aimed_screen_edge(self):
