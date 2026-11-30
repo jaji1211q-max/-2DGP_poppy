@@ -322,6 +322,24 @@ class GameWorldTests(unittest.TestCase):
         self.assertFalse(target_on_path.is_alive)
         self.assertEqual(target_off_path.health, TARGET_HEALTH)
         self.assertEqual(player.spirit, 4)
+        self.assertEqual(player.jeol_cooldown_remaining, 0)
+        world.finalize()
+
+    def test_jeol_hit_without_kill_keeps_cooldown(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        target = TrainingTarget(player.x + 120, FLOOR_HEIGHT)
+        target.health = 2
+        world.targets = [target]
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(target.health, 1)
+        self.assertEqual(
+            player.jeol_cooldown_remaining,
+            JEOL_COOLDOWN_DURATION,
+        )
         world.finalize()
 
     def test_air_sword_attack_hits_all_directions_but_not_outside_its_circle(self):

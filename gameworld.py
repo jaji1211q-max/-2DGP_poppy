@@ -236,7 +236,8 @@ class GameWorld:
                 top + PLAYER_HEIGHT / 2,
             )
             if segment_intersects_rectangle(start, end, expanded_bounds):
-                self._damage_target_with_sword(player, target)
+                if self._damage_target_with_sword(player, target):
+                    player.jeol_cooldown_remaining = 0.0
 
     def _add_training_target(self, mouse_x, mouse_y):
         self.targets.append(
@@ -245,8 +246,10 @@ class GameWorld:
 
     @staticmethod
     def _damage_target_with_sword(player, target):
-        if target.take_damage(1):
+        target_defeated = target.take_damage(1)
+        if target_defeated:
             player.gain_spirit()
+        return target_defeated
 
     def _update_projectiles(self, delta_time):
         active_projectiles = []
