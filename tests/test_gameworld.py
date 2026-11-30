@@ -198,7 +198,7 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.x, mark_position[0])
         self.assertIsNone(world.spirit_mark)
         self.assertEqual(target.health, TARGET_HEALTH - 2)
-        self.assertEqual(player.spirit, SPIRIT_START - 2)
+        self.assertEqual(player.spirit, SPIRIT_START - 1)
         self.assertEqual(player.jeol_cooldown_remaining, 0.0)
         world.finalize()
 
@@ -228,19 +228,22 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.jeol_cooldown_remaining, JEOL_COOLDOWN_DURATION)
         world.finalize()
 
-    def test_jeol_keeps_mark_when_spirit_is_insufficient(self):
+    def test_mark_targeted_jeol_succeeds_without_spirit(self):
         world = GameWorld()
         world.initialize()
         player = world.player
         mark_position = (950, 250)
         world.spirit_mark = mark_position
         player.spirit = 0
-        start_position = (player.x, player.y)
 
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
-        self.assertEqual(world.spirit_mark, mark_position)
-        self.assertEqual((player.x, player.y), start_position)
+        self.assertIsNone(world.spirit_mark)
+        self.assertEqual(
+            (player.x, player.y + PLAYER_HEIGHT / 2),
+            mark_position,
+        )
+        self.assertEqual(player.spirit, 0)
         self.assertEqual(player.jeol_cooldown_remaining, 0)
         world.finalize()
 

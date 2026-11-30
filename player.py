@@ -161,8 +161,6 @@ class Player:
         has_mark_target = mark_position is not None
         if not has_mark_target and self.jeol_cooldown_remaining > 0:
             return None
-        if self.spirit < SPIRIT_COST:
-            return None
 
         start = (self.x, self.y + PLAYER_HEIGHT / 2)
         if has_mark_target:
@@ -200,7 +198,7 @@ class Player:
                 CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
             )
 
-        if not self.spend_spirit(SPIRIT_COST):
+        if not has_mark_target and not self.spend_spirit(SPIRIT_COST):
             return None
 
         end = (end_x, end_y)
