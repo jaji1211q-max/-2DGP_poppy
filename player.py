@@ -20,7 +20,7 @@ from pico2d import (
     draw_rectangle,
 )
 
-from combat import Projectile
+from combat import SPIRIT_MARK_SIZE, Projectile, segment_intersects_rectangle
 
 
 CANVAS_WIDTH = 1200
@@ -82,6 +82,7 @@ class Player:
         self.sword_attack_time_remaining = 0.0
         self.air_attack_used = False
         self.jeol_cooldown_remaining = 0.0
+        self.jeol_mark_hit = False
         self.jeol_attack_segment = None
         self.jeol_trail_time_remaining = 0.0
         self.ammo = GUN_MAGAZINE_SIZE
@@ -157,50 +158,54 @@ class Player:
         self.spirit -= amount
         return True
 
-    def start_jeol(self, mark_position=None):
+    def start_jeol(self, mark_position=None, world_width=CANVAS_WIDTH):
+        self.jeol_mark_hit = False
         if self.weapon != WEAPON_SWORD:
-            return None
-        has_mark_target = mark_position is not None
-        if not has_mark_target and self.jeol_cooldown_remaining > 0:
             return None
 
         start = (self.x, self.y + PLAYER_HEIGHT / 2)
-        if has_mark_target:
-            target_x, target_y = mark_position
-            end_x = min(
-                max(target_x, PLAYER_WIDTH / 2),
-                CANVAS_WIDTH - PLAYER_WIDTH / 2,
+        direction_x = self.aim_x - start[0]
+        direction_y = self.aim_y - start[1]
+        direction_length = hypot(direction_x, direction_y)
+        if direction_length == 0:
+            direction_x = self.facing_direction
+            direction_y = 0
+            direction_length = 1
+        end_x = min(
+            max(
+                start[0]
+                + direction_x * JEOL_DASH_DISTANCE / direction_length,
+                PLAYER_WIDTH / 2,
+            ),
+            world_width - PLAYER_WIDTH / 2,
+        )
+        end_y = min(
+            max(
+                start[1]
+                + direction_y * JEOL_DASH_DISTANCE / direction_length,
+                FLOOR_HEIGHT + PLAYER_HEIGHT / 2,
+            ),
+            CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
+        )
+
+        if mark_position is not None:
+            mark_x, mark_y = mark_position
+            mark_half_size = SPIRIT_MARK_SIZE / 2
+            mark_bounds = (
+                mark_x - mark_half_size - PLAYER_WIDTH / 2,
+                mark_y - mark_half_size - PLAYER_HEIGHT / 2,
+                mark_x + mark_half_size + PLAYER_WIDTH / 2,
+                mark_y + mark_half_size + PLAYER_HEIGHT / 2,
             )
-            end_y = min(
-                max(target_y, FLOOR_HEIGHT + PLAYER_HEIGHT / 2),
-                CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
-            )
-        else:
-            direction_x = self.aim_x - start[0]
-            direction_y = self.aim_y - start[1]
-            direction_length = hypot(direction_x, direction_y)
-            if direction_length == 0:
-                direction_x = self.facing_direction
-                direction_y = 0
-                direction_length = 1
-            end_x = min(
-                max(
-                    start[0]
-                    + direction_x * JEOL_DASH_DISTANCE / direction_length,
-                    PLAYER_WIDTH / 2,
-                ),
-                CANVAS_WIDTH - PLAYER_WIDTH / 2,
-            )
-            end_y = min(
-                max(
-                    start[1]
-                    + direction_y * JEOL_DASH_DISTANCE / direction_length,
-                    FLOOR_HEIGHT + PLAYER_HEIGHT / 2,
-                ),
-                CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
+            self.jeol_mark_hit = segment_intersects_rectangle(
+                start,
+                (end_x, end_y),
+                mark_bounds,
             )
 
-        if not has_mark_target and not self.spend_spirit(SPIRIT_COST):
+        if self.jeol_cooldown_remaining > 0 and not self.jeol_mark_hit:
+            return None
+        if not self.jeol_mark_hit and not self.spend_spirit(SPIRIT_COST):
             return None
 
         end = (end_x, end_y)
@@ -208,7 +213,7 @@ class Player:
         self.y = end_y - PLAYER_HEIGHT / 2
         self.jeol_attack_segment = (start, end)
         self.jeol_trail_time_remaining = JEOL_TRAIL_DURATION
-        if has_mark_target:
+        if self.jeol_mark_hit:
             self.jeol_cooldown_remaining = 0.0
         else:
             self.jeol_cooldown_remaining = JEOL_COOLDOWN_DURATION

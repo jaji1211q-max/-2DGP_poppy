@@ -232,11 +232,14 @@ class GameWorld:
 
     def _resolve_jeol(self, player):
         mark_position = self.spirit_mark
-        attack_segment = player.start_jeol(mark_position)
+        attack_segment = player.start_jeol(
+            mark_position,
+            world_width=self.map_width,
+        )
         if attack_segment is None:
             return
 
-        if mark_position is not None:
+        if player.jeol_mark_hit:
             self.spirit_mark = None
 
         start, end = attack_segment

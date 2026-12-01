@@ -274,23 +274,26 @@ class GameWorldTests(unittest.TestCase):
         player.jeol_cooldown_remaining = 5.0
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
-        self.assertEqual(player.x, mark_position[0])
+        self.assertEqual(player.x, player.jeol_attack_segment[1][0])
+        self.assertNotEqual(player.x, mark_position[0])
         self.assertIsNone(world.spirit_mark)
         self.assertEqual(target.health, TARGET_HEALTH - 2)
         self.assertEqual(player.spirit, SPIRIT_START - 1)
         self.assertEqual(player.jeol_cooldown_remaining, 0.0)
         world.finalize()
 
-    def test_jeol_consumes_mark_and_next_dash_uses_mouse_aim(self):
+    def test_jeol_follows_mouse_when_mark_is_off_path(self):
         world = GameWorld()
         world.initialize()
         player = world.player
-        mark_position = (950, 250)
+        player.x = 700
+        world.update(0)
+        mark_position = (950, player.y + PLAYER_HEIGHT / 2)
         world.spirit_mark = mark_position
         world.handle_event(
             SimpleNamespace(
                 type=SDL_MOUSEMOTION,
-                x=200,
+                x=100,
                 y=CANVAS_HEIGHT - mark_position[1],
             )
         )
@@ -299,35 +302,46 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(
             (player.x, player.y + PLAYER_HEIGHT / 2),
-            mark_position,
+            (700 - JEOL_DASH_DISTANCE, mark_position[1]),
         )
-        self.assertIsNone(world.spirit_mark)
+        self.assertEqual(world.spirit_mark, mark_position)
+        self.assertEqual(player.spirit, SPIRIT_START - 1)
 
         world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_q))
+        world.update(JEOL_COOLDOWN_DURATION)
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEMOTION,
+                x=1000,
+                y=CANVAS_HEIGHT - mark_position[1],
+            )
+        )
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
         self.assertEqual(
             (player.x, player.y + PLAYER_HEIGHT / 2),
-            (mark_position[0] - JEOL_DASH_DISTANCE, mark_position[1]),
+            (700, mark_position[1]),
         )
+        self.assertEqual(world.spirit_mark, mark_position)
         self.assertEqual(player.jeol_cooldown_remaining, JEOL_COOLDOWN_DURATION)
         world.finalize()
 
-    def test_mark_targeted_jeol_succeeds_without_spirit(self):
+    def test_jeol_hits_mark_without_spirit(self):
         world = GameWorld()
         world.initialize()
         player = world.player
-        mark_position = (950, 250)
+        mark_position = (500, player.y + PLAYER_HEIGHT / 2)
         world.spirit_mark = mark_position
         player.spirit = 0
+        start_x = player.x
 
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
-        self.assertIsNone(world.spirit_mark)
         self.assertEqual(
             (player.x, player.y + PLAYER_HEIGHT / 2),
-            mark_position,
+            (start_x + JEOL_DASH_DISTANCE, mark_position[1]),
         )
+        self.assertIsNone(world.spirit_mark)
         self.assertEqual(player.spirit, 0)
         self.assertEqual(player.jeol_cooldown_remaining, 0)
         world.finalize()

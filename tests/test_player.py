@@ -225,26 +225,56 @@ class PlayerMovementTests(unittest.TestCase):
         self.assertEqual(self.player.x, start_x)
         self.assertEqual(self.player.jeol_cooldown_remaining, 0)
 
-    def test_mark_targeted_jeol_ignores_cooldown(self):
+    def test_jeol_hit_mark_ignores_cooldown(self):
         self.player.jeol_cooldown_remaining = 4.0
         mark_position = (self.player.x - 100, self.player.y + PLAYER_HEIGHT / 2)
+        self.player.aim_x, self.player.aim_y = mark_position
 
         segment = self.player.start_jeol(mark_position)
 
-        self.assertEqual(segment[1], mark_position)
-        self.assertEqual(self.player.x, mark_position[0])
+        self.assertEqual(segment[1][0], PLAYER_WIDTH / 2)
+        self.assertTrue(self.player.jeol_mark_hit)
         self.assertEqual(self.player.spirit, SPIRIT_START)
         self.assertEqual(self.player.jeol_cooldown_remaining, 0.0)
 
-    def test_mark_targeted_jeol_works_without_spirit(self):
+    def test_jeol_hit_mark_works_without_spirit(self):
         self.player.spirit = 0
         mark_position = (self.player.x - 100, self.player.y + PLAYER_HEIGHT / 2)
+        self.player.aim_x, self.player.aim_y = mark_position
 
         segment = self.player.start_jeol(mark_position)
 
         self.assertIsNotNone(segment)
-        self.assertEqual(segment[1], mark_position)
+        self.assertEqual(segment[1][0], PLAYER_WIDTH / 2)
+        self.assertTrue(self.player.jeol_mark_hit)
         self.assertEqual(self.player.spirit, 0)
+
+    def test_jeol_follows_mouse_instead_of_snapping_to_off_path_mark(self):
+        mark_position = (self.player.x + 250, self.player.y + 200)
+        self.player.aim_x = self.player.x - 1
+        self.player.aim_y = self.player.y + PLAYER_HEIGHT / 2
+        start = (self.player.x, self.player.y + PLAYER_HEIGHT / 2)
+
+        segment = self.player.start_jeol(mark_position)
+
+        self.assertEqual(segment[0], start)
+        self.assertEqual(segment[1], (PLAYER_WIDTH / 2, start[1]))
+        self.assertEqual(self.player.spirit, SPIRIT_START - 1)
+        self.assertEqual(
+            self.player.jeol_cooldown_remaining,
+            JEOL_COOLDOWN_DURATION,
+        )
+
+    def test_jeol_uses_map_width_for_dash_boundary(self):
+        self.player.x = CANVAS_WIDTH + 100
+        self.player.aim_x = CANVAS_WIDTH + 1000
+        self.player.aim_y = self.player.y + PLAYER_HEIGHT / 2
+        world_width = CANVAS_WIDTH * 3
+        start_x = self.player.x
+
+        segment = self.player.start_jeol(world_width=world_width)
+
+        self.assertEqual(segment[1][0], start_x + JEOL_DASH_DISTANCE)
 
     def test_q_requests_jeol_only_when_the_sword_is_equipped(self):
         self.assertEqual(
