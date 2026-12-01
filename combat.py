@@ -64,6 +64,8 @@ class TrainingTarget:
         self.health = TARGET_HEALTH
         self.max_health = TARGET_HEALTH
         self.is_alive = True
+        self.dot_damage_per_second = 0.0
+        self.dot_time_remaining = 0.0
 
     @property
     def bounds(self):
@@ -83,6 +85,37 @@ class TrainingTarget:
         self.health = max(0, self.health - damage)
         self.is_alive = self.health > 0
         return not self.is_alive
+
+    def apply_damage_over_time(self, damage_per_second, duration):
+        if damage_per_second <= 0 or duration <= 0:
+            raise ValueError("damage and duration must be positive")
+        if not self.is_alive:
+            return False
+
+        self.dot_damage_per_second = damage_per_second
+        self.dot_time_remaining = duration
+        return True
+
+    def update(self, delta_time):
+        if delta_time < 0:
+            raise ValueError("delta_time must not be negative")
+        if not self.is_alive or self.dot_time_remaining <= 0:
+            return False
+
+        elapsed = min(delta_time, self.dot_time_remaining)
+        if elapsed <= 0:
+            return False
+
+        target_defeated = self.take_damage(
+            self.dot_damage_per_second * elapsed
+        )
+        self.dot_time_remaining = max(
+            0.0,
+            self.dot_time_remaining - elapsed,
+        )
+        if target_defeated or self.dot_time_remaining == 0:
+            self.dot_damage_per_second = 0.0
+        return target_defeated
 
     def draw(self, camera_x=0):
         if not self.is_alive:

@@ -15,11 +15,16 @@ from player import (
     GUN_MAGAZINE_SIZE,
     GUN_MODE_POSSESSED,
     JEOL_COOLDOWN_DURATION,
+    KANG_DAMAGE_MULTIPLIER,
+    KANG_DOT_DAMAGE_PER_SECOND,
+    KANG_DOT_DURATION,
+    KANG_DURATION,
     Player,
     PLAYER_HEIGHT,
     PLAYER_WIDTH,
     SPIRIT_MAX,
     SPELL_JEOL,
+    SPELL_KANG,
     WEAPON_GUN,
     WEAPON_SWORD,
 )
@@ -36,6 +41,10 @@ HUD_ACTION_BOTTOM = HUD_SPIRIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
 HUD_COOLDOWN_LEFT = HUD_MARGIN
 HUD_GUN_MODE_LEFT = HUD_COOLDOWN_LEFT + JEOL_COOLDOWN_UI_WIDTH + 12
 HUD_AMMO_LEFT = HUD_GUN_MODE_LEFT + HUD_PIP_WIDTH + 6
+KANG_UI_WIDTH = 100
+KANG_UI_HEIGHT = 12
+KANG_UI_LEFT = HUD_MARGIN
+KANG_UI_BOTTOM = HUD_ACTION_BOTTOM - HUD_ROW_GAP - KANG_UI_HEIGHT
 MAP_SCREEN_COUNT = 3
 
 
@@ -73,6 +82,8 @@ class GameWorld:
                 self.projectiles.append(projectile)
         elif requested_attack == SPELL_JEOL:
             self._resolve_jeol(player)
+        elif requested_attack == SPELL_KANG:
+            player.activate_kang()
         elif add_target:
             self._add_training_target(player.aim_x, player.aim_y)
         self._update_camera(player)
@@ -82,6 +93,7 @@ class GameWorld:
         player.update(delta_time, self.map_width)
         self._update_camera(player)
         self._update_projectiles(delta_time)
+        self._update_targets(delta_time)
 
     def draw(self):
         draw_rectangle(
@@ -150,6 +162,32 @@ class GameWorld:
             76,
             filled=True,
         )
+        kang_ratio = min(
+            max(player.kang_time_remaining / KANG_DURATION, 0),
+            1,
+        )
+        draw_rectangle(
+            KANG_UI_LEFT,
+            KANG_UI_BOTTOM,
+            KANG_UI_LEFT + KANG_UI_WIDTH,
+            KANG_UI_BOTTOM + KANG_UI_HEIGHT,
+            64,
+            69,
+            76,
+            filled=True,
+        )
+        kang_fill_width = KANG_UI_WIDTH * kang_ratio
+        if kang_fill_width > 0:
+            draw_rectangle(
+                KANG_UI_LEFT,
+                KANG_UI_BOTTOM,
+                KANG_UI_LEFT + kang_fill_width,
+                KANG_UI_BOTTOM + KANG_UI_HEIGHT,
+                94,
+                196,
+                132,
+                filled=True,
+            )
         cooldown_fill_width = JEOL_COOLDOWN_UI_WIDTH * cooldown_ratio
         if cooldown_fill_width > 0:
             draw_rectangle(
@@ -262,11 +300,26 @@ class GameWorld:
             TrainingTarget(mouse_x, mouse_y - TARGET_HEIGHT / 2)
         )
 
-    @staticmethod
-    def _damage_target_with_sword(player, target):
-        target_defeated = target.take_damage(1)
+    def _update_targets(self, delta_time):
+        player = self._get_player()
+        for target in self.targets:
+            if target.update(delta_time):
+                player.gain_spirit()
+
+    def _damage_target_with_sword(self, player, target):
+        damage = (
+            KANG_DAMAGE_MULTIPLIER
+            if player.kang_time_remaining > 0
+            else 1.0
+        )
+        target_defeated = target.take_damage(damage)
         if target_defeated:
             player.gain_spirit()
+        elif player.kang_time_remaining > 0:
+            target.apply_damage_over_time(
+                KANG_DOT_DAMAGE_PER_SECOND,
+                KANG_DOT_DURATION,
+            )
         return target_defeated
 
     def _update_projectiles(self, delta_time):

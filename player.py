@@ -10,6 +10,7 @@ from pico2d import (
     SDLK_a,
     SDLK_d,
     SDLK_e,
+    SDLK_f,
     SDLK_LEFT,
     SDLK_q,
     SDLK_RIGHT,
@@ -47,6 +48,10 @@ SWORD_COMBO_WINDOW = 0.65
 JEOL_DASH_DISTANCE = 360
 JEOL_COOLDOWN_DURATION = 1.0
 JEOL_TRAIL_DURATION = 0.14
+KANG_DURATION = 8.0
+KANG_DAMAGE_MULTIPLIER = 1.2
+KANG_DOT_DURATION = 3.0
+KANG_DOT_DAMAGE_PER_SECOND = 0.5
 GUN_MAGAZINE_SIZE = 5
 GUN_RELOAD_DURATION = 1.0
 
@@ -57,6 +62,7 @@ WEAPON_GUN = "gun"
 GUN_MODE_NORMAL = "normal"
 GUN_MODE_POSSESSED = "possessed"
 SPELL_JEOL = "jeol"
+SPELL_KANG = "kang"
 
 
 class Player:
@@ -85,6 +91,7 @@ class Player:
         self.jeol_mark_hit = False
         self.jeol_attack_segment = None
         self.jeol_trail_time_remaining = 0.0
+        self.kang_time_remaining = 0.0
         self.ammo = GUN_MAGAZINE_SIZE
         self.is_reloading = False
         self.reload_time_remaining = 0.0
@@ -99,6 +106,12 @@ class Player:
                 self.start_reload()
             elif event.key == SDLK_e and not was_pressed:
                 self.toggle_gun_mode()
+            elif (
+                event.key == SDLK_f
+                and not was_pressed
+                and self.weapon == WEAPON_SWORD
+            ):
+                return SPELL_KANG
             elif (
                 event.key == SDLK_q
                 and not was_pressed
@@ -156,6 +169,15 @@ class Player:
         if self.spirit < amount:
             return False
         self.spirit -= amount
+        return True
+
+    def activate_kang(self):
+        if self.weapon != WEAPON_SWORD or self.kang_time_remaining > 0:
+            return False
+        if not self.spend_spirit(SPIRIT_COST):
+            return False
+
+        self.kang_time_remaining = KANG_DURATION
         return True
 
     def start_jeol(self, mark_position=None, world_width=CANVAS_WIDTH):
@@ -444,6 +466,10 @@ class Player:
         self.jeol_cooldown_remaining = max(
             0.0,
             self.jeol_cooldown_remaining - delta_time,
+        )
+        self.kang_time_remaining = max(
+            0.0,
+            self.kang_time_remaining - delta_time,
         )
         self.jeol_trail_time_remaining = max(
             0.0,

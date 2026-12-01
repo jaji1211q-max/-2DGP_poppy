@@ -11,6 +11,7 @@ from pico2d import (
     SDLK_1,
     SDLK_d,
     SDLK_e,
+    SDLK_f,
     SDLK_q,
     SDL_BUTTON_LEFT,
 )
@@ -25,6 +26,10 @@ from player import (
     PLAYER_WIDTH,
     PLAYER_MOVE_SPEED,
     JEOL_COOLDOWN_DURATION,
+    KANG_DAMAGE_MULTIPLIER,
+    KANG_DOT_DAMAGE_PER_SECOND,
+    KANG_DOT_DURATION,
+    KANG_DURATION,
     SPIRIT_START,
     WEAPON_GUN,
 )
@@ -62,7 +67,7 @@ class GameWorldTests(unittest.TestCase):
             70,
             filled=True,
         )
-        self.assertEqual(draw_floor.call_count, 13)
+        self.assertEqual(draw_floor.call_count, 14)
         cooldown_fills = [
             call.args
             for call in draw_floor.call_args_list
@@ -439,6 +444,115 @@ class GameWorldTests(unittest.TestCase):
             player.jeol_cooldown_remaining,
             JEOL_COOLDOWN_DURATION,
         )
+        world.finalize()
+
+    def test_kang_activates_once_and_enhances_sword_with_damage_over_time(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        target = TrainingTarget(player.x + 40, FLOOR_HEIGHT)
+        world.targets = [target]
+        initial_spirit = player.spirit
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
+
+        self.assertEqual(player.spirit, initial_spirit - 1)
+        self.assertEqual(player.kang_time_remaining, KANG_DURATION)
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_f))
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
+        self.assertEqual(player.spirit, initial_spirit - 1)
+        self.assertEqual(player.kang_time_remaining, KANG_DURATION)
+
+        with (
+            patch("gameworld.draw_rectangle") as draw_ui,
+            patch("player.draw_rectangle"),
+            patch("combat.draw_rectangle"),
+        ):
+            world.draw()
+
+        kang_fills = [
+            call.args
+            for call in draw_ui.call_args_list
+            if call.args[4:7] == (94, 196, 132)
+        ]
+        self.assertEqual(len(kang_fills), 1)
+        self.assertEqual(kang_fills[0][2] - kang_fills[0][0], 100)
+
+        world.update(KANG_DURATION - 0.5)
+        self.assertAlmostEqual(player.kang_time_remaining, 0.5)
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=None,
+                y=None,
+            )
+        )
+
+        self.assertAlmostEqual(
+            target.health,
+            TARGET_HEALTH * 1.0 - KANG_DAMAGE_MULTIPLIER,
+        )
+        self.assertEqual(target.dot_time_remaining, KANG_DOT_DURATION)
+        self.assertEqual(target.dot_damage_per_second, KANG_DOT_DAMAGE_PER_SECOND)
+
+        world.update(1.0)
+        self.assertAlmostEqual(
+            target.health,
+            TARGET_HEALTH - KANG_DAMAGE_MULTIPLIER - KANG_DOT_DAMAGE_PER_SECOND,
+        )
+        self.assertEqual(player.kang_time_remaining, 0)
+        world.update(KANG_DOT_DURATION - 1)
+        self.assertAlmostEqual(target.health, 0.3)
+        self.assertEqual(target.dot_time_remaining, 0)
+        world.update(1.0)
+        self.assertAlmostEqual(target.health, 0.3)
+        world.finalize()
+
+    def test_kang_requires_sword_and_spirit(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        player.spirit = 0
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
+        self.assertEqual(player.kang_time_remaining, 0)
+
+        world.handle_event(SimpleNamespace(type=SDL_MOUSEWHEEL, x=0, y=1))
+        world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_f))
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
+        self.assertEqual(player.kang_time_remaining, 0)
+
+        world.finalize()
+
+    def test_kang_dot_kill_restores_spirit(self):
+        world = GameWorld()
+        world.initialize()
+        player = world.player
+        player.spirit = 2
+        target = TrainingTarget(player.x + 40, FLOOR_HEIGHT)
+        target.health = 1.5
+        world.targets = [target]
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=None,
+                y=None,
+            )
+        )
+
+        self.assertAlmostEqual(target.health, 0.3)
+        self.assertEqual(player.spirit, 1)
+
+        world.update(1.0)
+
+        self.assertFalse(target.is_alive)
+        self.assertEqual(player.spirit, 2)
+        self.assertEqual(target.dot_damage_per_second, 0)
         world.finalize()
 
     def test_air_sword_attack_hits_all_directions_but_not_outside_its_circle(self):
