@@ -1,7 +1,13 @@
 from math import cos, sin
 from pathlib import Path
 
-from pico2d import load_image
+import pico2d.pico2d as _pico2d_core
+from pico2d import draw_rectangle, load_image
+from sdl2 import (
+    SDL_BLENDMODE_BLEND,
+    SDL_BLENDMODE_NONE,
+    SDL_SetRenderDrawBlendMode,
+)
 
 
 ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
@@ -15,6 +21,25 @@ def _get_image(filename):
         image = load_image(str(ASSET_DIRECTORY / filename))
         _IMAGES[filename] = image
     return image
+
+
+def draw_translucent_rectangle(x1, y1, x2, y2, r, g, b, a):
+    """Filled rectangle that really blends with what is under it.
+
+    pico2d's draw_rectangle ignores alpha because it never enables SDL
+    blending, so this switches blending on just for this rectangle.
+    """
+    renderer = _pico2d_core.renderer
+    if renderer:
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND)
+    draw_rectangle(x1, y1, x2, y2, r, g, b, a, filled=True)
+    if renderer:
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE)
+
+
+def get_image(filename):
+    """Load (once) and return an image from the assets directory."""
+    return _get_image(filename)
 
 
 def draw_sprite_region(

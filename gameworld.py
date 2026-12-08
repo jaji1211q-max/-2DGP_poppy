@@ -1,6 +1,8 @@
 from pico2d import SDL_KEYDOWN, SDLK_1, draw_rectangle
 
 import map_structure
+import skull
+from sprites import draw_translucent_rectangle
 from combat import (
     SPIRIT_MARK_SIZE,
     TARGET_HEIGHT,
@@ -60,11 +62,13 @@ HEALTH_UI_WIDTH = 120
 HEALTH_UI_HEIGHT = 12
 HEALTH_UI_LEFT = HUD_MARGIN
 HEALTH_UI_BOTTOM = KANG_UI_BOTTOM - HUD_ROW_GAP - HEALTH_UI_HEIGHT
+# Walking into the right end of the last sewer room starts the boss fight.
+BOSS_GATE_MARGIN = 80
+BOSS_TRANSITION_DURATION = 1.0
 
 
 class GameWorld:
     canvas_size = (1200, 900)
-    map_width = map_structure.MAP_WIDTH
 
     def __init__(self):
         self.player = None
@@ -75,6 +79,40 @@ class GameWorld:
         self.spirit_mark = None
         self.camera_x = 0
         self.camera_y = 0
+        self.battle = None
+        self.battle_rng = None
+        self.transition_time = None
+
+    # --- current map (sewer stage or boss arena) ---------------------------
+    @property
+    def map_width(self):
+        if self.battle is not None:
+            return skull.ARENA_WIDTH
+        return map_structure.MAP_WIDTH
+
+    @property
+    def map_platforms(self):
+        if self.battle is not None:
+            return skull.ARENA_PLATFORMS
+        return map_structure.MAP_PLATFORMS
+
+    @property
+    def map_regions(self):
+        if self.battle is not None:
+            return skull.ARENA_REGIONS
+        return map_structure.MAP_REGIONS
+
+    @property
+    def map_top(self):
+        if self.battle is not None:
+            return skull.ARENA_TOP
+        return map_structure.MAP_TOP
+
+    @property
+    def map_bottom(self):
+        if self.battle is not None:
+            return skull.ARENA_BOTTOM
+        return map_structure.MAP_BOTTOM
 
     def initialize(self):
         self.player = Player()
@@ -102,6 +140,8 @@ class GameWorld:
         self.projectiles = []
         self.enemy_projectiles = []
         self.spirit_mark = None
+        self.battle = None
+        self.transition_time = None
         self.camera_x = 0
         self.camera_y = 0
         self._update_camera(self.player)
@@ -140,15 +180,32 @@ class GameWorld:
 
     def update(self, delta_time):
         player = self._get_player()
+        if self.transition_time is not None:
+            self._update_transition(delta_time)
+            return
         player.update(
             delta_time,
             self.map_width,
-            map_structure.MAP_PLATFORMS,
-            map_structure.MAP_TOP,
-            map_structure.MAP_BOTTOM,
-            map_regions=map_structure.MAP_REGIONS,
+            self.map_platforms,
+            self.map_top,
+            self.map_bottom,
+            map_regions=self.map_regions,
         )
         self._update_camera(player)
+        if self.battle is None and self._reached_boss_gate(player):
+            self.transition_time = 0.0
+            return
+        if self.battle is not None:
+            self.battle.update(
+                delta_time,
+                player,
+                lambda enemy, damage: self._damage_enemy(
+                    player,
+                    enemy,
+                    damage,
+                ),
+            )
+            self.enemies = self.battle.enemies
         self._update_enemy_projectiles(delta_time)
         self._update_enemies(delta_time, player)
         self._update_projectiles(delta_time)
@@ -166,7 +223,11 @@ class GameWorld:
             24,
             filled=True,
         )
-        map_structure.draw(self.camera_x, self.camera_y)
+        if self.battle is not None:
+            skull.draw_arena(self.camera_x, self.camera_y)
+            self.battle.draw_ground(self.camera_x, self.camera_y)
+        else:
+            map_structure.draw(self.camera_x, self.camera_y)
         for target in self.targets:
             target.draw(self.camera_x, self.camera_y)
         for enemy in self.enemies:
@@ -190,6 +251,9 @@ class GameWorld:
             projectile.draw(self.camera_x, self.camera_y)
         player = self._get_player()
         player.draw(self.camera_x, self.camera_y)
+        if self.battle is not None:
+            self.battle.draw_air(self.camera_x, self.camera_y)
+            self.battle.draw_hud(CANVAS_WIDTH, CANVAS_HEIGHT)
         ammo_left = HUD_AMMO_LEFT
         for ammo_index in range(GUN_MAGAZINE_SIZE):
             color = (
@@ -316,6 +380,23 @@ class GameWorld:
                 82,
                 filled=True,
             )
+        if self.transition_time is not None:
+            half = BOSS_TRANSITION_DURATION / 2
+            progress = (
+                self.transition_time / half
+                if self.transition_time < half
+                else 1 - (self.transition_time - half) / half
+            )
+            draw_translucent_rectangle(
+                0,
+                0,
+                CANVAS_WIDTH,
+                CANVAS_HEIGHT,
+                0,
+                0,
+                0,
+                int(255 * min(max(progress, 0), 1)),
+            )
 
     def finalize(self):
         self.player = None
@@ -324,6 +405,44 @@ class GameWorld:
         self.projectiles.clear()
         self.enemy_projectiles.clear()
         self.spirit_mark = None
+        self.battle = None
+        self.transition_time = None
+
+    # --- boss fight ----------------------------------------------------------
+    def _reached_boss_gate(self, player):
+        return (
+            player.x >= map_structure.MAP_WIDTH - BOSS_GATE_MARGIN
+            and player.y < map_structure.SEWER_03_HORIZONTAL_TOP
+        )
+
+    def _update_transition(self, delta_time):
+        half = BOSS_TRANSITION_DURATION / 2
+        previous = self.transition_time
+        self.transition_time += delta_time
+        if previous < half <= self.transition_time and self.battle is None:
+            self.start_boss_battle()
+        if self.transition_time >= BOSS_TRANSITION_DURATION:
+            if self.battle is None:
+                self.start_boss_battle()
+            self.transition_time = None
+
+    def start_boss_battle(self):
+        """Switch to the boss arena and start the Skull fight."""
+        player = self._get_player()
+        self.battle = skull.SkullBattle(self.battle_rng)
+        player.x = skull.ARENA_PLAYER_START_X
+        player.y = skull.ARENA_FLOOR_Y
+        player.ground_y = skull.ARENA_FLOOR_Y
+        player.vertical_velocity = 0.0
+        player.jump_count = 0
+        player.is_grounded = True
+        player.facing_direction = 1
+        self.targets = []
+        self.enemies = self.battle.enemies
+        self.projectiles = []
+        self.enemy_projectiles = []
+        self.spirit_mark = None
+        self._update_camera(player)
 
     def _get_player(self):
         if self.player is None:
@@ -332,10 +451,19 @@ class GameWorld:
 
     def _update_camera(self, player):
         camera_x = player.x - CANVAS_WIDTH / 2
+        if self.battle is not None:
+            camera_x = min(
+                max(camera_x, 0),
+                max(skull.ARENA_WIDTH - CANVAS_WIDTH, 0),
+            )
         if camera_x != self.camera_x:
             self.camera_x = camera_x
             player.set_camera_x(camera_x)
         camera_y = player.y + PLAYER_HEIGHT / 2 - CANVAS_HEIGHT / 2
+        if self.battle is not None:
+            camera_y = (skull.ARENA_BOTTOM + skull.ARENA_TOP) / 2 - (
+                CANVAS_HEIGHT / 2
+            )
         if camera_y != self.camera_y:
             self.camera_y = camera_y
             player.set_camera_y(camera_y)
@@ -370,14 +498,19 @@ class GameWorld:
             if is_hit:
                 if not enemy.try_parry():
                     self._damage_enemy(player, enemy)
+        if self.battle is not None:
+            self.battle.parry_with_sword(
+                attack_bounds,
+                player.sword_attack_circle,
+            )
 
     def _resolve_jeol(self, player):
         mark_position = self.spirit_mark
         attack_segment = player.start_jeol(
             mark_position,
             world_width=self.map_width,
-            world_bottom=map_structure.MAP_BOTTOM,
-            world_top=map_structure.MAP_TOP,
+            world_bottom=self.map_bottom,
+            world_top=self.map_top,
         )
         if attack_segment is None:
             return
@@ -476,8 +609,8 @@ class GameWorld:
 
                 if projectile.has_reached_target or projectile.is_outside(
                     self.map_width,
-                    map_structure.MAP_TOP,
-                    map_structure.MAP_BOTTOM,
+                    self.map_top,
+                    self.map_bottom,
                 ):
                     self._place_spirit_mark(
                         projectile.target_x,
@@ -489,8 +622,8 @@ class GameWorld:
 
             if projectile.is_outside(
                 self.map_width,
-                map_structure.MAP_TOP,
-                map_structure.MAP_BOTTOM,
+                self.map_top,
+                self.map_bottom,
             ):
                 continue
 
@@ -525,6 +658,11 @@ class GameWorld:
         self.projectiles = active_projectiles
 
     def _parry_enemy_projectile(self, projectile_start, projectile_end):
+        if self.battle is not None and self.battle.parry_with_shot(
+            projectile_start,
+            projectile_end,
+        ):
+            return True
         half_width = (PROJECTILE_SIZE + ENEMY_MISSILE_SIZE) / 2
         collision_bounds = (
             -half_width,
@@ -555,13 +693,15 @@ class GameWorld:
     def _place_spirit_mark(self, x, y):
         self.spirit_mark = (
             min(max(x, 0), self.map_width),
-            min(max(y, map_structure.MAP_BOTTOM), map_structure.MAP_TOP),
+            min(max(y, self.map_bottom), self.map_top),
         )
 
     def _update_enemies(self, delta_time, player):
         for enemy in self.enemies:
             if enemy.update_damage_over_time(delta_time):
-                player.gain_spirit()
+                player.gain_spirit(getattr(enemy, "spirit_reward", 1))
+                continue
+            if getattr(enemy, "is_battle_entity", False):
                 continue
             missile, melee_hit = enemy.update(
                 delta_time,
@@ -595,10 +735,10 @@ class GameWorld:
                         surface_y + missile_radius,
                     ),
                 )
-                for left, right, surface_y in map_structure.MAP_PLATFORMS
+                for left, right, surface_y in self.map_platforms
             )
             if hit_platform or projectile.is_outside_regions(
-                map_structure.MAP_REGIONS
+                self.map_regions
             ):
                 continue
 
@@ -633,8 +773,8 @@ class GameWorld:
 
             if not projectile.is_outside(
                 self.map_width,
-                map_structure.MAP_TOP,
-                map_structure.MAP_BOTTOM,
+                self.map_top,
+                self.map_bottom,
             ):
                 active_projectiles.append(projectile)
         self.enemy_projectiles = active_projectiles
@@ -647,7 +787,7 @@ class GameWorld:
         )
         enemy_defeated = enemy.take_damage(damage)
         if enemy_defeated:
-            player.gain_spirit()
+            player.gain_spirit(getattr(enemy, "spirit_reward", 1))
         elif player.kang_time_remaining > 0:
             enemy.apply_damage_over_time(
                 KANG_DOT_DAMAGE_PER_SECOND,
