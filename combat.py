@@ -117,16 +117,16 @@ class TrainingTarget:
             self.dot_damage_per_second = 0.0
         return target_defeated
 
-    def draw(self, camera_x=0):
+    def draw(self, camera_x=0, camera_y=0):
         if not self.is_alive:
             return
 
         left, bottom, right, top = self.bounds
         draw_rectangle(
             left - camera_x,
-            bottom,
+            bottom - camera_y,
             right - camera_x,
-            top,
+            top - camera_y,
             175,
             66,
             72,
@@ -135,9 +135,9 @@ class TrainingTarget:
         health_width = TARGET_WIDTH * self.health / self.max_health
         draw_rectangle(
             left - camera_x,
-            top + 8,
+            top - camera_y + 8,
             left - camera_x + health_width,
-            top + 14,
+            top - camera_y + 14,
             226,
             213,
             111,
@@ -204,16 +204,16 @@ class Projectile:
         self.x += self.velocity_x * delta_time
         self.y += self.velocity_y * delta_time
 
-    def is_outside(self, width, height):
+    def is_outside(self, width, height, bottom=0):
         half_size = PROJECTILE_SIZE / 2
         return (
             self.x + half_size < 0
             or self.x - half_size > width
-            or self.y + half_size < 0
+            or self.y + half_size < bottom
             or self.y - half_size > height
         )
 
-    def draw(self, camera_x=0):
+    def draw(self, camera_x=0, camera_y=0):
         half_size = PROJECTILE_SIZE / 2
         color = (
             (166, 112, 224)
@@ -222,9 +222,9 @@ class Projectile:
         )
         draw_rectangle(
             self.x - camera_x - half_size,
-            self.y - half_size,
+            self.y - camera_y - half_size,
             self.x - camera_x + half_size,
-            self.y + half_size,
+            self.y - camera_y + half_size,
             *color,
             filled=True,
         )

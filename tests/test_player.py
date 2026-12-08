@@ -29,12 +29,16 @@ from player import (
     JEOL_DASH_DISTANCE,
     JUMP_HEIGHT,
     PLAYER_HEIGHT,
+    PLAYER_MAX_HEALTH,
     PLAYER_MOVE_SPEED,
     PLAYER_MOVE_SPEED_MULTIPLIER,
     PLAYER_WIDTH,
     Player,
     SWORD_AIR_ATTACK_RADIUS,
+    SWORD_ATTACK_DURATION,
     SWORD_COMBO_WINDOW,
+    SWORD_ATTACK_HEIGHT,
+    SWORD_ATTACK_WIDTH,
     SWORD_FINISHER_HEIGHT,
     SWORD_FINISHER_WIDTH,
     SPIRIT_MAX,
@@ -55,6 +59,17 @@ class PlayerMovementTests(unittest.TestCase):
     def test_player_size_is_half_of_the_original_rectangle(self):
         self.assertEqual(PLAYER_WIDTH, 20)
         self.assertEqual(PLAYER_HEIGHT, 45)
+
+    def test_player_takes_damage_once_until_invulnerability_expires(self):
+        self.assertEqual(self.player.health, PLAYER_MAX_HEALTH)
+
+        self.assertTrue(self.player.take_damage(15))
+        self.assertEqual(self.player.health, PLAYER_MAX_HEALTH - 15)
+        self.assertFalse(self.player.take_damage(10))
+
+        self.player.update(0.6)
+        self.assertTrue(self.player.take_damage(10))
+        self.assertEqual(self.player.health, PLAYER_MAX_HEALTH - 25)
 
     def test_horizontal_movement_matches_planned_speed(self):
         self.send_key(SDL_KEYDOWN, SDLK_d)
@@ -120,6 +135,41 @@ class PlayerMovementTests(unittest.TestCase):
         self.assertEqual(self.player.y, FLOOR_HEIGHT)
         self.assertEqual(self.player.jump_count, 0)
         self.assertTrue(self.player.jump())
+
+    def test_lands_on_a_platform_when_falling_through_its_height(self):
+        self.player.x = 100
+        self.player.y = 150
+        self.player.is_grounded = False
+        platforms = [(0, 200, 100)]
+
+        self.player.update(
+            0.3,
+            platforms=platforms,
+            world_top=500,
+            world_bottom=0,
+        )
+
+        self.assertEqual(self.player.y, 100)
+        self.assertTrue(self.player.is_grounded)
+        self.assertEqual(self.player.jump_count, 0)
+
+    def test_walks_off_a_platform_and_starts_falling(self):
+        self.player.x = 95
+        self.player.y = 100
+        self.player.ground_y = 100
+        self.player.pressed_keys.add(SDLK_d)
+        platforms = [(0, 100, 100)]
+
+        self.player.update(
+            0.1,
+            platforms=platforms,
+            world_top=500,
+            world_bottom=0,
+        )
+
+        self.assertGreater(self.player.x, 100)
+        self.assertLess(self.player.y, 100)
+        self.assertFalse(self.player.is_grounded)
 
     def test_jump_apex_matches_three_character_heights(self):
         self.player.jump()
@@ -330,6 +380,9 @@ class PlayerMovementTests(unittest.TestCase):
 
         self.assertLess(bounds[0], self.player.x - PLAYER_WIDTH / 2)
         self.assertEqual(bounds[2], self.player.x - PLAYER_WIDTH / 2)
+        self.assertEqual(bounds[1], self.player.y)
+        self.assertEqual(bounds[2] - bounds[0], SWORD_ATTACK_WIDTH)
+        self.assertEqual(bounds[3] - bounds[1], SWORD_ATTACK_HEIGHT)
 
     def test_air_sword_attack_can_only_be_used_once_until_landing(self):
         self.player.jump()
@@ -410,48 +463,101 @@ class PlayerMovementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not be negative"):
             self.player.update(-0.01)
 
-    def test_draws_player_as_rectangles_without_loading_art(self):
-        with patch("player.draw_rectangle") as draw_rectangle:
+    def test_draws_idle_sprite(self):
+        with patch("player.draw_sprite") as draw_sprite:
             self.player.draw()
 
-        draw_rectangle.assert_any_call(
-            self.player.x - PLAYER_WIDTH / 2,
-            FLOOR_HEIGHT,
-            self.player.x + PLAYER_WIDTH / 2,
-            FLOOR_HEIGHT + PLAYER_HEIGHT,
-            72,
-            180,
-            218,
-            filled=True,
-        )
-        self.assertEqual(draw_rectangle.call_count, 2)
+        draw_sprite.assert_called_once()
+        arguments = draw_sprite.call_args.args
+        self.assertEqual(arguments[:2], ("idle.png", 0))
+        self.assertEqual(arguments[2:7], (8, 84, 170, 16, 20))
+        self.assertEqual(arguments[9:11], (88, 117))
 
-    def test_draws_air_sword_attack_as_a_circle(self):
+    def test_idle_animation_advances_at_half_speed(self):
+        self.player.update(0.1)
+        with patch("player.draw_sprite") as draw_sprite:
+            self.player.draw()
+        self.assertEqual(draw_sprite.call_args.args[:2], ("idle.png", 0))
+
+        self.player.update(0.1)
+        with patch("player.draw_sprite") as draw_sprite:
+            self.player.draw()
+        self.assertEqual(draw_sprite.call_args.args[:2], ("idle.png", 1))
+
+    def test_draws_run_sprite_while_moving_on_the_ground(self):
+        self.send_key(SDL_KEYDOWN, SDLK_d)
+        self.player.update(0.1)
+
+        with patch("player.draw_sprite") as draw_sprite:
+            self.player.draw()
+            arguments = draw_sprite.call_args.args
+            self.assertEqual(arguments[:2], ("run.png", 0))
+            self.player.update(0.1)
+            self.player.draw()
+            arguments = draw_sprite.call_args.args
+        self.assertEqual(arguments[:2], ("run.png", 1))
+        self.assertEqual(arguments[2:7], (8, 112, 164, 16, 20))
+        self.assertEqual(arguments[9:11], (96, 120))
+
+    def test_draws_jump_sprite_while_airborne(self):
+        self.player.jump()
+        self.player.update(0.2)
+
+        with patch("player.draw_sprite") as draw_sprite:
+            self.player.draw()
+
+        arguments = draw_sprite.call_args.args
+        self.assertEqual(arguments[:2], ("jump.png", 1))
+        self.assertEqual(arguments[2:7], (8, 105, 202, 16, 20))
+        self.assertEqual(arguments[9:11], (96, 120))
+
+    def test_attack_animation_advances_at_half_speed(self):
+        self.player.start_sword_attack()
+        self.player.update(SWORD_ATTACK_DURATION / 2)
+
+        with patch("player.draw_sprite") as draw_sprite:
+            self.player.draw()
+
+        self.assertEqual(draw_sprite.call_args.args[:2], ("attack_1.png", 2))
+
+    def test_draws_air_sword_attack_sprite(self):
         self.player.jump()
         self.player.start_sword_attack()
 
-        with (
-            patch("player.draw_rectangle"),
-            patch("player.draw_circle") as draw_circle,
-        ):
+        with patch("player.draw_sprite") as draw_sprite:
             self.player.draw()
 
-        draw_circle.assert_called_once_with(
-            self.player.x,
-            self.player.y + PLAYER_HEIGHT / 2,
-            SWORD_AIR_ATTACK_RADIUS,
-            246,
-            119,
-            68,
-            a=160,
-            filled=True,
+        self.assertEqual(
+            draw_sprite.call_args.args[:2],
+            ("attack_1.png", 8),
         )
+        self.assertEqual(
+            draw_sprite.call_args.args[2:7],
+            (8, 427, 383, 16, 30),
+        )
+        self.assertEqual(draw_sprite.call_args.args[9:11], (358, 276))
+
+    def test_ground_combo_uses_two_horizontal_and_one_vertical_sprite_ranges(self):
+        attack_frames = []
+        with patch("player.draw_sprite") as draw_sprite:
+            for _ in range(3):
+                self.player.start_sword_attack()
+                self.player.draw()
+                attack_frames.append(draw_sprite.call_args.args[1])
+
+                self.player.update(SWORD_ATTACK_DURATION * 0.85)
+                self.player.draw()
+                attack_frames.append(draw_sprite.call_args.args[1])
+
+                self.player.update(0.2)
+
+        self.assertEqual(attack_frames, [0, 4, 5, 9, 10, 15])
 
     def test_draws_jeol_path(self):
         attack_segment = self.player.start_jeol()
 
         with (
-            patch("player.draw_rectangle"),
+            patch("player.draw_sprite"),
             patch("player.draw_line") as draw_line,
         ):
             self.player.draw()

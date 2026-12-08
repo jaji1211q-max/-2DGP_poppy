@@ -16,12 +16,11 @@ from pico2d import (
     SDLK_RIGHT,
     SDLK_r,
     SDLK_SPACE,
-    draw_circle,
     draw_line,
-    draw_rectangle,
 )
 
 from combat import SPIRIT_MARK_SIZE, Projectile, segment_intersects_rectangle
+from sprites import ANIMATION_SPEED_MULTIPLIER, draw_sprite
 
 
 CANVAS_WIDTH = 1200
@@ -38,13 +37,22 @@ SPIRIT_COST = 1
 JUMP_HEIGHT = PLAYER_HEIGHT * 3
 GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
-SWORD_ATTACK_WIDTH = 72
-SWORD_ATTACK_HEIGHT = 48
-SWORD_AIR_ATTACK_RADIUS = 144
-SWORD_FINISHER_WIDTH = 56
-SWORD_FINISHER_HEIGHT = 132
-SWORD_ATTACK_DURATION = 0.14
+SWORD_ATTACK_WIDTH = 270
+SWORD_ATTACK_HEIGHT = 100
+SWORD_AIR_ATTACK_RADIUS = 173
+SWORD_FINISHER_WIDTH = 165
+SWORD_FINISHER_HEIGHT = 260
+SWORD_ATTACK_DURATION = 0.14 / ANIMATION_SPEED_MULTIPLIER
 SWORD_COMBO_WINDOW = 0.65
+GROUND_ATTACK_SPRITE_FRAMES = ((0, 4), (5, 9), (10, 15))
+PLAYER_SPRITE_WIDTH = 96
+PLAYER_SPRITE_HEIGHT = 120
+IDLE_SPRITE_WIDTH = 88
+IDLE_SPRITE_HEIGHT = 117
+ATTACK_SPRITE_WIDTH = 358
+ATTACK_SPRITE_HEIGHT = 276
+JUMP_ANIMATION_DURATION = 2 * JUMP_SPEED / GRAVITY
+JUMP_SPRITE_FRAME_COUNT = 14
 JEOL_DASH_DISTANCE = 360
 JEOL_COOLDOWN_DURATION = 1.0
 JEOL_TRAIL_DURATION = 0.14
@@ -54,6 +62,8 @@ KANG_DOT_DURATION = 3.0
 KANG_DOT_DAMAGE_PER_SECOND = 0.5
 GUN_MAGAZINE_SIZE = 5
 GUN_RELOAD_DURATION = 1.0
+PLAYER_MAX_HEALTH = 100
+PLAYER_INVULNERABILITY_DURATION = 0.6
 
 LEFT_KEYS = (SDLK_a, SDLK_LEFT)
 RIGHT_KEYS = (SDLK_d, SDLK_RIGHT)
@@ -69,9 +79,11 @@ class Player:
     def __init__(self):
         self.x = CANVAS_WIDTH / 4
         self.y = FLOOR_HEIGHT
+        self.ground_y = FLOOR_HEIGHT
         self.vertical_velocity = 0.0
         self.jump_count = 0
         self.is_grounded = True
+        self.jump_animation_time = 0.0
         self.facing_direction = 1
         self.pressed_keys = set()
         self.weapon = WEAPON_SWORD
@@ -81,6 +93,8 @@ class Player:
         self.aim_y = FLOOR_HEIGHT + PLAYER_HEIGHT / 2
         self.mouse_x = self.aim_x
         self.mouse_y = CANVAS_HEIGHT - self.aim_y
+        self.camera_x = 0
+        self.camera_y = 0
         self.combo_index = 0
         self.combo_time_remaining = 0.0
         self.sword_attack_bounds = None
@@ -95,8 +109,30 @@ class Player:
         self.ammo = GUN_MAGAZINE_SIZE
         self.is_reloading = False
         self.reload_time_remaining = 0.0
+        self.health = PLAYER_MAX_HEALTH
+        self.invulnerability_time_remaining = 0.0
+        self.animation_time = 0.0
 
-    def handle_event(self, event, camera_x=0):
+    @property
+    def bounds(self):
+        return (
+            self.x - PLAYER_WIDTH / 2,
+            self.y,
+            self.x + PLAYER_WIDTH / 2,
+            self.y + PLAYER_HEIGHT,
+        )
+
+    def take_damage(self, damage):
+        if damage <= 0:
+            raise ValueError("damage must be positive")
+        if self.health <= 0 or self.invulnerability_time_remaining > 0:
+            return False
+
+        self.health = max(0, self.health - damage)
+        self.invulnerability_time_remaining = PLAYER_INVULNERABILITY_DURATION
+        return True
+
+    def handle_event(self, event, camera_x=0, camera_y=0):
         if event.type == SDL_KEYDOWN:
             was_pressed = event.key in self.pressed_keys
             self.pressed_keys.add(event.key)
@@ -121,14 +157,14 @@ class Player:
         elif event.type == SDL_KEYUP:
             self.pressed_keys.discard(event.key)
         elif event.type == SDL_MOUSEMOTION:
-            self._set_aim(event.x, event.y, camera_x)
+            self._set_aim(event.x, event.y, camera_x, camera_y)
         elif event.type == SDL_MOUSEWHEEL and (event.x or event.y):
             self.switch_weapon()
         elif (
             event.type == SDL_MOUSEBUTTONDOWN
             and event.button == SDL_BUTTON_LEFT
         ):
-            self._set_aim(event.x, event.y, camera_x)
+            self._set_aim(event.x, event.y, camera_x, camera_y)
             return self.weapon
         return None
 
@@ -139,6 +175,7 @@ class Player:
         self.jump_count += 1
         self.is_grounded = False
         self.vertical_velocity = JUMP_SPEED
+        self.jump_animation_time = 0.0
         return True
 
     def switch_weapon(self):
@@ -180,7 +217,13 @@ class Player:
         self.kang_time_remaining = KANG_DURATION
         return True
 
-    def start_jeol(self, mark_position=None, world_width=CANVAS_WIDTH):
+    def start_jeol(
+        self,
+        mark_position=None,
+        world_width=CANVAS_WIDTH,
+        world_bottom=FLOOR_HEIGHT,
+        world_top=CANVAS_HEIGHT,
+    ):
         self.jeol_mark_hit = False
         if self.weapon != WEAPON_SWORD:
             return None
@@ -205,9 +248,9 @@ class Player:
             max(
                 start[1]
                 + direction_y * JEOL_DASH_DISTANCE / direction_length,
-                FLOOR_HEIGHT + PLAYER_HEIGHT / 2,
+                world_bottom + PLAYER_HEIGHT / 2,
             ),
-            CANVAS_HEIGHT - PLAYER_HEIGHT / 2,
+            world_top - PLAYER_HEIGHT / 2,
         )
 
         if mark_position is not None:
@@ -241,9 +284,8 @@ class Player:
             self.jeol_cooldown_remaining = JEOL_COOLDOWN_DURATION
 
         self.vertical_velocity = 0.0
-        self.is_grounded = self.y <= FLOOR_HEIGHT
+        self.is_grounded = self.y == self.ground_y
         if self.is_grounded:
-            self.y = FLOOR_HEIGHT
             self.jump_count = 0
         else:
             self.jump_count = max(1, self.jump_count)
@@ -283,7 +325,7 @@ class Player:
             attack_left = attack_center_x - attack_width / 2
             attack_right = attack_center_x + attack_width / 2
         else:
-            attack_bottom = self.y + (PLAYER_HEIGHT - SWORD_ATTACK_HEIGHT) / 2
+            attack_bottom = self.y
             attack_top = attack_bottom + SWORD_ATTACK_HEIGHT
             if self.facing_direction > 0:
                 attack_left = self.x + PLAYER_WIDTH / 2
@@ -334,23 +376,48 @@ class Player:
         self.reload_time_remaining = GUN_RELOAD_DURATION
         return True
 
-    def update(self, delta_time, world_width=CANVAS_WIDTH):
+    def update(
+        self,
+        delta_time,
+        world_width=CANVAS_WIDTH,
+        platforms=None,
+        world_top=CANVAS_HEIGHT,
+        world_bottom=FLOOR_HEIGHT,
+        map_regions=None,
+    ):
         if delta_time < 0:
             raise ValueError("delta_time must not be negative")
 
         self._update_combat_timers(delta_time)
+        self.animation_time += delta_time * ANIMATION_SPEED_MULTIPLIER
         horizontal_direction = self._get_horizontal_direction()
         if horizontal_direction:
             self.facing_direction = horizontal_direction
+        previous_x = self.x
         self.x += horizontal_direction * PLAYER_MOVE_SPEED * delta_time
         self.x = min(
             max(self.x, PLAYER_WIDTH / 2),
             world_width - PLAYER_WIDTH / 2,
         )
+        if map_regions is not None and not self._is_inside_map(
+            self.x,
+            self.y,
+            map_regions,
+        ):
+            self.x = previous_x
 
-        if self.is_grounded or delta_time == 0:
+        if self.is_grounded and (
+            platforms is None or self._has_platform_support(platforms)
+        ):
+            return
+        if self.is_grounded:
+            self.is_grounded = False
+            self.vertical_velocity = 0.0
+        if delta_time == 0:
             return
 
+        self.jump_animation_time += delta_time * ANIMATION_SPEED_MULTIPLIER
+        previous_y = self.y
         next_y = (
             self.y
             + self.vertical_velocity * delta_time
@@ -360,96 +427,227 @@ class Player:
             self.vertical_velocity - GRAVITY * delta_time
         )
 
-        if next_y <= FLOOR_HEIGHT and next_vertical_velocity < 0:
-            self.y = FLOOR_HEIGHT
-            self.vertical_velocity = 0.0
-            self.jump_count = 0
-            self.is_grounded = True
-            self.air_attack_used = False
+        landing_platform = None
+        if platforms is not None and next_vertical_velocity < 0:
+            landing_platforms = [
+                platform
+                for platform in platforms
+                if previous_y >= platform[2] >= next_y
+                and platform[0] < self.x + PLAYER_WIDTH / 2
+                and platform[1] > self.x - PLAYER_WIDTH / 2
+            ]
+            if landing_platforms:
+                landing_platform = max(
+                    landing_platforms,
+                    key=lambda platform: platform[2],
+                )
+
+        if landing_platform is not None:
+            self._land_on(landing_platform[2])
             return
 
-        max_y = CANVAS_HEIGHT - PLAYER_HEIGHT
-        if next_y >= max_y:
-            self.y = max_y
+        if (
+            platforms is None
+            and next_y <= FLOOR_HEIGHT
+            and next_vertical_velocity < 0
+        ):
+            self._land_on(FLOOR_HEIGHT)
+            return
+
+        if (
+            platforms is not None
+            and next_y <= world_bottom
+            and (
+                map_regions is None
+                or self._is_inside_map(self.x, world_bottom, map_regions)
+            )
+        ):
+            self._land_on(world_bottom)
+            return
+
+        if next_y >= world_top - PLAYER_HEIGHT:
+            self.y = world_top - PLAYER_HEIGHT
             self.vertical_velocity = 0.0
-        else:
-            self.y = next_y
-            self.vertical_velocity = next_vertical_velocity
+            return
 
-    def draw(self, camera_x=0):
-        if self.is_grounded:
-            color = (72, 180, 218)
-        elif self.jump_count == 1:
-            color = (245, 190, 64)
-        else:
-            color = (230, 82, 92)
+        if map_regions is not None and not self._is_inside_map(
+            self.x,
+            next_y,
+            map_regions,
+        ):
+            lower_progress = 0.0
+            upper_progress = 1.0
+            for _ in range(30):
+                progress = (lower_progress + upper_progress) / 2
+                candidate_y = self.y + (next_y - self.y) * progress
+                if self._is_inside_map(self.x, candidate_y, map_regions):
+                    lower_progress = progress
+                else:
+                    upper_progress = progress
+            self.y += (next_y - self.y) * lower_progress
+            if next_vertical_velocity < 0:
+                self._land_on(self.y)
+            else:
+                self.vertical_velocity = 0.0
+            return
 
+        self.y = next_y
+        self.vertical_velocity = next_vertical_velocity
+
+    @staticmethod
+    def _is_inside_map(x, y, map_regions):
+        return any(
+            left <= x <= right and bottom <= y <= top
+            for left, right, bottom, top in map_regions
+        )
+
+    def _has_platform_support(self, platforms):
+        return any(
+            abs(platform[2] - self.y) < 1e-6
+            and platform[0] < self.x + PLAYER_WIDTH / 2
+            and platform[1] > self.x - PLAYER_WIDTH / 2
+            for platform in platforms
+        )
+
+    def _land_on(self, platform_y):
+        self.y = platform_y
+        self.ground_y = platform_y
+        self.vertical_velocity = 0.0
+        self.jump_count = 0
+        self.is_grounded = True
+        self.air_attack_used = False
+
+    def draw(self, camera_x=0, camera_y=0):
         screen_x = self.x - camera_x
-        left = screen_x - PLAYER_WIDTH / 2
-        bottom = self.y
-        right = screen_x + PLAYER_WIDTH / 2
-        top = self.y + PLAYER_HEIGHT
-        draw_rectangle(left, bottom, right, top, *color, filled=True)
+        is_attacking = (
+            self.weapon == WEAPON_SWORD
+            and self.sword_attack_time_remaining > 0
+        )
+        if is_attacking:
+            frame_progress = (
+                SWORD_ATTACK_DURATION - self.sword_attack_time_remaining
+            ) / SWORD_ATTACK_DURATION
+            if self.is_grounded:
+                first_frame, last_frame = GROUND_ATTACK_SPRITE_FRAMES[
+                    self.combo_index - 1
+                ]
+                frame_count = last_frame - first_frame + 1
+                frame = first_frame + min(
+                    int(frame_progress * frame_count),
+                    frame_count - 1,
+                )
+            else:
+                frame = min(int(frame_progress * 8), 7) + 8
+            draw_sprite(
+                "attack_1.png",
+                frame,
+                8,
+                427,
+                383,
+                16,
+                30,
+                screen_x,
+                self.y - camera_y,
+                ATTACK_SPRITE_WIDTH,
+                ATTACK_SPRITE_HEIGHT,
+                flip_x=self.facing_direction < 0,
+                pivot_x=80,
+            )
+        elif not self.is_grounded:
+            frame = min(
+                int(
+                    self.jump_animation_time
+                    / JUMP_ANIMATION_DURATION
+                    * JUMP_SPRITE_FRAME_COUNT
+                ),
+                JUMP_SPRITE_FRAME_COUNT - 1,
+            )
+            draw_sprite(
+                "jump.png",
+                frame,
+                8,
+                105,
+                202,
+                16,
+                20,
+                screen_x,
+                self.y - camera_y,
+                PLAYER_SPRITE_WIDTH,
+                PLAYER_SPRITE_HEIGHT,
+                flip_x=self.facing_direction < 0,
+                pivot_x=52.5,
+            )
+        elif self._get_horizontal_direction():
+            frame = int(self.animation_time / 0.08) % 8
+            draw_sprite(
+                "run.png",
+                frame,
+                8,
+                112,
+                164,
+                16,
+                20,
+                screen_x,
+                self.y - camera_y,
+                PLAYER_SPRITE_WIDTH,
+                PLAYER_SPRITE_HEIGHT,
+                flip_x=self.facing_direction < 0,
+                pivot_x=56,
+            )
+        else:
+            frame = int(self.animation_time / 0.1) % 14
+            draw_sprite(
+                "idle.png",
+                frame,
+                8,
+                84,
+                170,
+                16,
+                20,
+                screen_x,
+                self.y - camera_y,
+                IDLE_SPRITE_WIDTH,
+                IDLE_SPRITE_HEIGHT,
+                flip_x=self.facing_direction < 0,
+                pivot_x=42,
+            )
 
-        marker_left = right - 8 if self.facing_direction > 0 else left
-        marker_right = right if self.facing_direction > 0 else left + 8
-        marker_color = (
-            (220, 184, 92)
-            if self.weapon == WEAPON_SWORD
-            else (42, 48, 56)
-        )
-        draw_rectangle(
-            marker_left,
-            bottom + PLAYER_HEIGHT * 0.7,
-            marker_right,
-            bottom + PLAYER_HEIGHT * 0.85,
-            *marker_color,
-            filled=True,
-        )
-        if self.sword_attack_bounds is not None:
-            left, bottom, right, top = self.sword_attack_bounds
-            draw_rectangle(
-                left - camera_x,
-                bottom,
-                right - camera_x,
-                top,
-                246,
-                119,
-                68,
-            )
-        if self.sword_attack_circle is not None:
-            center_x, center_y, radius = self.sword_attack_circle
-            draw_circle(
-                center_x - camera_x,
-                center_y,
-                radius,
-                246,
-                119,
-                68,
-                a=160,
-                filled=True,
-            )
         if self.jeol_attack_segment is not None:
             draw_line(
                 self.jeol_attack_segment[0][0] - camera_x,
-                self.jeol_attack_segment[0][1],
+                self.jeol_attack_segment[0][1] - camera_y,
                 self.jeol_attack_segment[1][0] - camera_x,
-                self.jeol_attack_segment[1][1],
+                self.jeol_attack_segment[1][1] - camera_y,
                 168,
                 222,
                 255,
             )
 
     def set_camera_x(self, camera_x):
-        self._set_aim(self.mouse_x, self.mouse_y, camera_x)
+        self.camera_x = camera_x
+        self._set_aim(
+            self.mouse_x,
+            self.mouse_y,
+            self.camera_x,
+            self.camera_y,
+        )
 
-    def _set_aim(self, x, y, camera_x=0):
+    def set_camera_y(self, camera_y):
+        self.camera_y = camera_y
+        self._set_aim(
+            self.mouse_x,
+            self.mouse_y,
+            self.camera_x,
+            self.camera_y,
+        )
+
+    def _set_aim(self, x, y, camera_x=0, camera_y=0):
         if x is None or y is None:
             return
         self.mouse_x = x
         self.mouse_y = y
         self.aim_x = x + camera_x
-        self.aim_y = CANVAS_HEIGHT - y
+        self.aim_y = CANVAS_HEIGHT - y + camera_y
 
     def _update_combat_timers(self, delta_time):
         self.combo_time_remaining = max(
@@ -474,6 +672,10 @@ class Player:
         self.jeol_trail_time_remaining = max(
             0.0,
             self.jeol_trail_time_remaining - delta_time,
+        )
+        self.invulnerability_time_remaining = max(
+            0.0,
+            self.invulnerability_time_remaining - delta_time,
         )
         if self.jeol_trail_time_remaining == 0:
             self.jeol_attack_segment = None
