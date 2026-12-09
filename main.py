@@ -1,9 +1,9 @@
 from gameframework import run
-from gameworld import GameWorld
+from game import Game
 
 
 def main():
-    run(GameWorld())
+    run(Game())
 
 
 if __name__ == "__main__":

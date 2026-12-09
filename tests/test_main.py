@@ -8,7 +8,7 @@ class MainTests(unittest.TestCase):
     def test_runs_the_game_framework_with_a_game_world(self):
         with (
             patch("main.run") as run,
-            patch("main.GameWorld") as game_world_class,
+            patch("main.Game") as game_world_class,
         ):
             main.main()
 

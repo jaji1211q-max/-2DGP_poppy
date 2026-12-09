@@ -1,3 +1,6 @@
+from math import exp
+import random
+
 from pico2d import SDL_KEYDOWN, SDLK_1, SDLK_2, SDLK_3, draw_rectangle
 
 import hud
@@ -29,41 +32,34 @@ from player import (
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
-    GUN_MAGAZINE_SIZE,
-    GUN_MODE_POSSESSED,
-    JEOL_COOLDOWN_DURATION,
     KANG_DAMAGE_MULTIPLIER,
     KANG_DOT_DAMAGE_PER_SECOND,
     KANG_DOT_DURATION,
-    KANG_DURATION,
     Player,
     PLAYER_HEIGHT,
     PLAYER_WIDTH,
-    SPIRIT_MAX,
     SPELL_JEOL,
     SPELL_KANG,
     WEAPON_GUN,
     WEAPON_SWORD,
 )
 
-JEOL_COOLDOWN_UI_WIDTH = 100
-JEOL_COOLDOWN_UI_HEIGHT = 12
-HUD_MARGIN = 20
-HUD_PIP_WIDTH = 16
-HUD_PIP_SPACING = 22
-HUD_BAR_HEIGHT = 12
-HUD_ROW_GAP = 10
-# The 창귀 portrait / 착란 / HP block (hud.py) sits in the corner; the
-# resource rows below it.
-HUD_SPIRIT_BOTTOM = hud.PORTRAIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
-HUD_ACTION_BOTTOM = HUD_SPIRIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
-HUD_COOLDOWN_LEFT = HUD_MARGIN
-HUD_GUN_MODE_LEFT = HUD_COOLDOWN_LEFT + JEOL_COOLDOWN_UI_WIDTH + 12
-HUD_AMMO_LEFT = HUD_GUN_MODE_LEFT + HUD_PIP_WIDTH + 6
-KANG_UI_WIDTH = 100
-KANG_UI_HEIGHT = 12
-KANG_UI_LEFT = HUD_MARGIN
-KANG_UI_BOTTOM = HUD_ACTION_BOTTOM - HUD_ROW_GAP - KANG_UI_HEIGHT
+# Camera: eases toward the player instead of locking onto them, looks a
+# little ahead in the facing direction, and only follows jumps vertically
+# once the player leaves a band above the last ground they stood on.
+CAMERA_FOLLOW_RATE_X = 7.0
+CAMERA_FOLLOW_RATE_Y = 5.0
+CAMERA_LOOK_AHEAD = 90.0
+CAMERA_LOOK_AHEAD_RATE = 2.5
+CAMERA_AIR_MARGIN = 150.0
+
+# Hit feel: (hit-stop seconds, shake strength in px, shake seconds).
+FEEDBACK_HIT = (0.05, 4.0, 0.12)
+FEEDBACK_KILL = (0.09, 7.0, 0.2)
+FEEDBACK_PARRY = (0.12, 8.0, 0.22)
+FEEDBACK_JEOL = (0.07, 6.0, 0.18)
+FEEDBACK_PLAYER_HURT = (0.08, 10.0, 0.3)
+
 # Walking into the right end of the last sewer room starts the boss fight.
 BOSS_GATE_MARGIN = 80
 BOSS_TRANSITION_DURATION = 1.0
@@ -84,6 +80,14 @@ class GameWorld:
         self.battle = None
         self.battle_rng = None
         self.transition_time = None
+        self.camera_look_ahead = 0.0
+        self.camera_anchor_y = 0.0
+        # Requested freeze for hit-stop; the Game consumes it (see game.py).
+        self.hitstop_request = 0.0
+        self.shake_strength = 0.0
+        self.shake_time_remaining = 0.0
+        self.shake_duration = 0.0
+        self.shake_rng = random.Random()
 
     # --- current map (sewer stage or boss arena) ---------------------------
     @property
@@ -145,6 +149,8 @@ class GameWorld:
         )
         self.camera_x = 0
         self.camera_y = 0
+        self.hitstop_request = 0.0
+        self.shake_time_remaining = 0.0
         self._update_camera(self.player)
         self.player.aim_x = self.player.x + 200
         self.player.aim_y = self.player.y + PLAYER_HEIGHT / 2
@@ -182,13 +188,13 @@ class GameWorld:
             self._add_training_target(player.aim_x, player.aim_y)
         elif spawn_type is not None:
             self.spawn_enemy(spawn_type, player.aim_x, player.aim_y)
-        self._update_camera(player)
 
     def update(self, delta_time):
         player = self._get_player()
         if self.transition_time is not None:
             self._update_transition(delta_time)
             return
+        health_before = player.health
         player.update(
             delta_time,
             self.map_width,
@@ -197,7 +203,9 @@ class GameWorld:
             self.map_bottom,
             map_regions=self.map_regions,
         )
-        self._update_camera(player)
+        self._update_camera(player, delta_time)
+        self.update_effects(delta_time)
+        hud.update_hud(player, delta_time)
         if self.battle is None and self._reached_boss_gate(player):
             self.transition_time = 0.0
             return
@@ -217,8 +225,11 @@ class GameWorld:
         self._update_projectiles(delta_time)
         self._resolve_enemy_projectile_hits(player)
         self._update_targets(delta_time)
+        if player.health < health_before:
+            self.add_feedback(FEEDBACK_PLAYER_HURT)
 
-    def draw(self):
+    def draw(self, show_cursor=True):
+        camera_x, camera_y = self.render_camera()
         draw_rectangle(
             0,
             0,
@@ -230,141 +241,37 @@ class GameWorld:
             filled=True,
         )
         if self.battle is not None:
-            skull.draw_arena(self.camera_x, self.camera_y)
-            self.battle.draw_ground(self.camera_x, self.camera_y)
+            skull.draw_arena(camera_x, camera_y)
+            self.battle.draw_ground(camera_x, camera_y)
         else:
-            map_structure.draw(self.camera_x, self.camera_y)
+            map_structure.draw(camera_x, camera_y)
         for target in self.targets:
-            target.draw(self.camera_x, self.camera_y)
+            target.draw(camera_x, camera_y)
         for enemy in self.enemies:
-            enemy.draw(self.camera_x, self.camera_y)
+            enemy.draw(camera_x, camera_y)
         if self.spirit_mark is not None:
             mark_x, mark_y = self.spirit_mark
             half_mark = SPIRIT_MARK_SIZE / 2
             draw_rectangle(
-                mark_x - self.camera_x - half_mark,
-                mark_y - self.camera_y - half_mark,
-                mark_x - self.camera_x + half_mark,
-                mark_y - self.camera_y + half_mark,
+                mark_x - camera_x - half_mark,
+                mark_y - camera_y - half_mark,
+                mark_x - camera_x + half_mark,
+                mark_y - camera_y + half_mark,
                 166,
                 112,
                 224,
                 filled=True,
             )
         for projectile in self.projectiles:
-            projectile.draw(self.camera_x, self.camera_y)
+            projectile.draw(camera_x, camera_y)
         for projectile in self.enemy_projectiles:
-            projectile.draw(self.camera_x, self.camera_y)
+            projectile.draw(camera_x, camera_y)
         player = self._get_player()
-        player.draw(self.camera_x, self.camera_y)
+        player.draw(camera_x, camera_y)
         if self.battle is not None:
-            self.battle.draw_air(self.camera_x, self.camera_y)
+            self.battle.draw_air(camera_x, camera_y)
             self.battle.draw_hud(CANVAS_WIDTH, CANVAS_HEIGHT)
-        ammo_left = HUD_AMMO_LEFT
-        for ammo_index in range(GUN_MAGAZINE_SIZE):
-            color = (
-                (236, 201, 102)
-                if ammo_index < player.ammo
-                else (64, 69, 76)
-            )
-            left = ammo_left + ammo_index * HUD_PIP_SPACING
-            draw_rectangle(
-                left,
-                HUD_ACTION_BOTTOM,
-                left + HUD_PIP_WIDTH,
-                HUD_ACTION_BOTTOM + HUD_BAR_HEIGHT,
-                *color,
-                filled=True,
-            )
-        cooldown_ratio = min(
-            max(
-                1
-                - player.jeol_cooldown_remaining
-                / JEOL_COOLDOWN_DURATION,
-                0,
-            ),
-            1,
-        )
-        cooldown_left = HUD_COOLDOWN_LEFT
-        cooldown_bottom = HUD_ACTION_BOTTOM
-        draw_rectangle(
-            cooldown_left,
-            cooldown_bottom,
-            cooldown_left + JEOL_COOLDOWN_UI_WIDTH,
-            cooldown_bottom + JEOL_COOLDOWN_UI_HEIGHT,
-            64,
-            69,
-            76,
-            filled=True,
-        )
-        kang_ratio = min(
-            max(player.kang_time_remaining / KANG_DURATION, 0),
-            1,
-        )
-        draw_rectangle(
-            KANG_UI_LEFT,
-            KANG_UI_BOTTOM,
-            KANG_UI_LEFT + KANG_UI_WIDTH,
-            KANG_UI_BOTTOM + KANG_UI_HEIGHT,
-            64,
-            69,
-            76,
-            filled=True,
-        )
-        kang_fill_width = KANG_UI_WIDTH * kang_ratio
-        if kang_fill_width > 0:
-            draw_rectangle(
-                KANG_UI_LEFT,
-                KANG_UI_BOTTOM,
-                KANG_UI_LEFT + kang_fill_width,
-                KANG_UI_BOTTOM + KANG_UI_HEIGHT,
-                94,
-                196,
-                132,
-                filled=True,
-            )
-        cooldown_fill_width = JEOL_COOLDOWN_UI_WIDTH * cooldown_ratio
-        if cooldown_fill_width > 0:
-            draw_rectangle(
-                cooldown_left,
-                cooldown_bottom,
-                cooldown_left + cooldown_fill_width,
-                cooldown_bottom + JEOL_COOLDOWN_UI_HEIGHT,
-                168,
-                222,
-                255,
-                filled=True,
-            )
-        for spirit_index in range(SPIRIT_MAX):
-            color = (
-                (166, 112, 224)
-                if spirit_index < player.spirit
-                else (64, 69, 76)
-            )
-            left = HUD_MARGIN + spirit_index * HUD_PIP_SPACING
-            draw_rectangle(
-                left,
-                HUD_SPIRIT_BOTTOM,
-                left + HUD_PIP_WIDTH,
-                HUD_SPIRIT_BOTTOM + HUD_BAR_HEIGHT,
-                *color,
-                filled=True,
-            )
-        if player.weapon == WEAPON_GUN:
-            mode_color = (
-                (166, 112, 224)
-                if player.gun_mode == GUN_MODE_POSSESSED
-                else (244, 218, 112)
-            )
-            draw_rectangle(
-                HUD_GUN_MODE_LEFT,
-                HUD_ACTION_BOTTOM,
-                HUD_GUN_MODE_LEFT + HUD_PIP_WIDTH,
-                HUD_ACTION_BOTTOM + HUD_BAR_HEIGHT,
-                *mode_color,
-                filled=True,
-            )
-        hud.draw_player_status(player)
+        hud.draw_hud(player, show_cursor=show_cursor)
         if self.transition_time is not None:
             half = BOSS_TRANSITION_DURATION / 2
             progress = (
@@ -429,34 +336,104 @@ class GameWorld:
         self.spirit_mark = None
         self._update_camera(player)
 
+    def refresh_camera(self):
+        self._update_camera(self._get_player())
+
     def _get_player(self):
         if self.player is None:
             raise RuntimeError("GameWorld must be initialized before use.")
         return self.player
 
-    def _update_camera(self, player):
-        camera_x = player.x - CANVAS_WIDTH / 2
+    def _update_camera(self, player, delta_time=None):
+        """Ease the camera toward the player; ``delta_time=None`` snaps."""
+        snap = delta_time is None
+        look_ahead_target = CAMERA_LOOK_AHEAD * player.facing_direction
+        if snap:
+            self.camera_look_ahead = look_ahead_target
+            self.camera_anchor_y = player.y
+        else:
+            self.camera_look_ahead += (
+                look_ahead_target - self.camera_look_ahead
+            ) * (1 - exp(-CAMERA_LOOK_AHEAD_RATE * delta_time))
+            if player.is_grounded or player.y < self.camera_anchor_y:
+                self.camera_anchor_y = player.y
+            elif player.y > self.camera_anchor_y + CAMERA_AIR_MARGIN:
+                self.camera_anchor_y = player.y - CAMERA_AIR_MARGIN
+
+        target_x = player.x - CANVAS_WIDTH / 2 + self.camera_look_ahead
         if self.battle is not None:
-            camera_x = min(
-                max(camera_x, 0),
+            target_x = min(
+                max(target_x, 0),
                 max(skull.ARENA_WIDTH - CANVAS_WIDTH, 0),
+            )
+            target_y = (skull.ARENA_BOTTOM + skull.ARENA_TOP) / 2 - (
+                CANVAS_HEIGHT / 2
+            )
+        else:
+            target_y = (
+                self.camera_anchor_y + PLAYER_HEIGHT / 2 - CANVAS_HEIGHT / 2
+            )
+
+        if snap:
+            camera_x, camera_y = target_x, target_y
+        else:
+            camera_x = self.camera_x + (target_x - self.camera_x) * (
+                1 - exp(-CAMERA_FOLLOW_RATE_X * delta_time)
+            )
+            camera_y = self.camera_y + (target_y - self.camera_y) * (
+                1 - exp(-CAMERA_FOLLOW_RATE_Y * delta_time)
             )
         if camera_x != self.camera_x:
             self.camera_x = camera_x
             player.set_camera_x(camera_x)
-        camera_y = player.y + PLAYER_HEIGHT / 2 - CANVAS_HEIGHT / 2
-        if self.battle is not None:
-            camera_y = (skull.ARENA_BOTTOM + skull.ARENA_TOP) / 2 - (
-                CANVAS_HEIGHT / 2
-            )
         if camera_y != self.camera_y:
             self.camera_y = camera_y
             player.set_camera_y(camera_y)
+
+    # --- hit feel --------------------------------------------------------------
+    def add_feedback(self, feedback):
+        hitstop, strength, duration = feedback
+        self.hitstop_request = max(self.hitstop_request, hitstop)
+        if strength >= self.shake_strength * (
+            self.shake_time_remaining / self.shake_duration
+            if self.shake_duration
+            else 0
+        ):
+            self.shake_strength = strength
+            self.shake_duration = duration
+            self.shake_time_remaining = duration
+
+    def take_hitstop(self):
+        """Return (and clear) the freeze time requested since last call."""
+        hitstop = self.hitstop_request
+        self.hitstop_request = 0.0
+        return hitstop
+
+    def update_effects(self, delta_time):
+        self.shake_time_remaining = max(
+            0.0, self.shake_time_remaining - delta_time
+        )
+
+    def render_camera(self):
+        """Camera position for drawing: the real camera plus screen shake."""
+        # Whole pixels, so the map and sprites never wobble against each
+        # other while the camera eases.
+        if self.shake_time_remaining <= 0 or self.shake_duration <= 0:
+            return round(self.camera_x), round(self.camera_y)
+        amount = self.shake_strength * (
+            self.shake_time_remaining / self.shake_duration
+        ) ** 2
+        return (
+            round(self.camera_x + self.shake_rng.uniform(-amount, amount)),
+            round(self.camera_y + self.shake_rng.uniform(-amount, amount)),
+        )
 
     def _resolve_sword_attack(self, player):
         attack_bounds = player.start_sword_attack()
         if attack_bounds is None:
             return
+        hit_something = False
+        parried = False
 
         for target in self.targets:
             if not target.is_alive:
@@ -469,6 +446,7 @@ class GameWorld:
             else:
                 is_hit = rectangles_overlap(attack_bounds, target.bounds)
             if is_hit:
+                hit_something = True
                 self._damage_target_with_sword(player, target)
         for enemy in self.enemies:
             if not enemy.is_alive:
@@ -481,13 +459,20 @@ class GameWorld:
             else:
                 is_hit = rectangles_overlap(attack_bounds, enemy.bounds)
             if is_hit:
-                if not enemy.try_parry():
+                hit_something = True
+                if enemy.try_parry():
+                    parried = True
+                else:
                     self._damage_enemy(player, enemy)
-        if self.battle is not None:
-            self.battle.parry_with_sword(
-                attack_bounds,
-                player.sword_attack_circle,
-            )
+        if self.battle is not None and self.battle.parry_with_sword(
+            attack_bounds,
+            player.sword_attack_circle,
+        ):
+            parried = True
+        if parried:
+            self.add_feedback(FEEDBACK_PARRY)
+        elif hit_something:
+            self.add_feedback(FEEDBACK_HIT)
 
     def _resolve_jeol(self, player):
         mark_position = self.spirit_mark
@@ -504,6 +489,7 @@ class GameWorld:
             self.spirit_mark = None
 
         start, end = attack_segment
+        hit_something = False
         for target in self.targets:
             if not target.is_alive:
                 continue
@@ -515,6 +501,7 @@ class GameWorld:
                 top + PLAYER_HEIGHT / 2,
             )
             if segment_intersects_rectangle(start, end, expanded_bounds):
+                hit_something = True
                 if self._damage_target_with_sword(player, target):
                     player.jeol_cooldown_remaining = 0.0
         for enemy in self.enemies:
@@ -528,8 +515,11 @@ class GameWorld:
                 top + PLAYER_HEIGHT / 2,
             )
             if segment_intersects_rectangle(start, end, expanded_bounds):
+                hit_something = True
                 if self._damage_enemy(player, enemy):
                     player.jeol_cooldown_remaining = 0.0
+        if hit_something:
+            self.add_feedback(FEEDBACK_JEOL)
 
     def spawn_enemy(self, enemy_type, x, y):
         """Put an enemy on the highest platform at or below (x, y).
@@ -716,6 +706,10 @@ class GameWorld:
 
     def _update_enemies(self, delta_time, player):
         for enemy in self.enemies:
+            if getattr(enemy, "hit_flash_time", 0) > 0:
+                enemy.hit_flash_time = max(
+                    0.0, enemy.hit_flash_time - delta_time
+                )
             if enemy.update_damage_over_time(delta_time):
                 player.gain_spirit(getattr(enemy, "spirit_reward", 1))
                 continue
@@ -805,6 +799,7 @@ class GameWorld:
         )
         enemy_defeated = enemy.take_damage(damage)
         if enemy_defeated:
+            self.add_feedback(FEEDBACK_KILL)
             player.gain_spirit(getattr(enemy, "spirit_reward", 1))
         elif player.kang_time_remaining > 0:
             enemy.apply_damage_over_time(

@@ -4,15 +4,20 @@ from pathlib import Path
 import pico2d.pico2d as _pico2d_core
 from pico2d import draw_rectangle, load_image
 from sdl2 import (
+    SDL_BLENDMODE_ADD,
     SDL_BLENDMODE_BLEND,
     SDL_BLENDMODE_NONE,
     SDL_SetRenderDrawBlendMode,
+    SDL_SetTextureAlphaMod,
+    SDL_SetTextureBlendMode,
     SDL_SetTextureColorMod,
 )
 
 
 ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
 ANIMATION_SPEED_MULTIPLIER = 0.5
+# How long something flashes white after taking damage.
+HIT_FLASH_DURATION = 0.12
 _IMAGES = {}
 
 
@@ -22,6 +27,41 @@ def _get_image(filename):
         image = load_image(str(ASSET_DIRECTORY / filename))
         _IMAGES[filename] = image
     return image
+
+
+# Folders whose images the game draws (assets/skull_source is art input only).
+PRELOAD_DIRECTORIES = ("", "skull")
+
+
+def asset_filenames():
+    """Every image the game may draw, as names accepted by get_image()."""
+    names = []
+    for folder in PRELOAD_DIRECTORIES:
+        directory = ASSET_DIRECTORY / folder
+        if directory.is_dir():
+            names.extend(
+                (Path(folder) / path.name).as_posix()
+                for path in sorted(directory.glob("*.png"))
+            )
+    return names
+
+
+def pending_assets():
+    return [name for name in asset_filenames() if name not in _IMAGES]
+
+
+def preload_assets(limit=None):
+    """Load not-yet-loaded images (at most ``limit``); return how many remain.
+
+    Loading lazily on first use stalls the frame where a sprite first
+    appears (a jump, an attack, the boss arena), so the game loads them up
+    front instead.
+    """
+    pending = pending_assets()
+    to_load = pending if limit is None else pending[:limit]
+    for name in to_load:
+        _get_image(name)
+    return len(pending) - len(to_load)
 
 
 def draw_translucent_rectangle(x1, y1, x2, y2, r, g, b, a):
@@ -91,7 +131,10 @@ def draw_sprite(
     angle=0,
     opacity=1.0,
     tint=None,
+    flash=0.0,
 ):
+    """``flash`` (0..1) adds a white overlay of the same frame on top, used
+    for the short hit flash when something takes damage."""
     image = _get_image(filename)
     if opacity < 1.0:
         image.opacify(max(0.0, opacity))
@@ -113,7 +156,7 @@ def draw_sprite(
 
     scale_x = draw_width / frame_width
     draw_x = x + (frame_width / 2 - pivot_x) * scale_x
-    image.clip_composite_draw(
+    draw_arguments = (
         source_left,
         source_bottom,
         frame_width,
@@ -125,6 +168,16 @@ def draw_sprite(
         draw_width,
         draw_height,
     )
+    image.clip_composite_draw(*draw_arguments)
+    if flash > 0:
+        SDL_SetTextureBlendMode(image.texture, SDL_BLENDMODE_ADD)
+        SDL_SetTextureAlphaMod(
+            image.texture,
+            int(255 * min(flash, 1.0) * min(opacity, 1.0)),
+        )
+        image.clip_composite_draw(*draw_arguments)
+        SDL_SetTextureBlendMode(image.texture, SDL_BLENDMODE_BLEND)
+        SDL_SetTextureAlphaMod(image.texture, 255)
     if opacity < 1.0:
         image.opacify(1.0)
     if tint is not None:

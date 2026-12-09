@@ -1,7 +1,5 @@
 from pico2d import (
-    SDL_KEYDOWN,
     SDL_QUIT,
-    SDLK_ESCAPE,
     clear_canvas,
     close_canvas,
     delay,
@@ -12,12 +10,22 @@ from pico2d import (
 )
 
 
-FRAMES_PER_SECOND = 60
-FRAME_DURATION = 1.0 / FRAMES_PER_SECOND
+# Vsync paces frames to the monitor; this cap only matters when the driver
+# ignores vsync, so the loop never spins faster than this.
+MAX_FRAMES_PER_SECOND = 240
+FRAME_DURATION = 1.0 / MAX_FRAMES_PER_SECOND
+# A long stall (window drag, loading) is simulated as one short step so the
+# world never jumps or tunnels through platforms afterwards.
+MAX_DELTA_TIME = 1.0 / 30
+
+
+def _quit_requested(game_world):
+    # ``is True`` so plain worlds (or mocks) without the flag keep running.
+    return getattr(game_world, "quit_requested", False) is True
 
 
 def run(game_world):
-    open_canvas(*game_world.canvas_size)
+    open_canvas(*game_world.canvas_size, sync=True)
     try:
         game_world.initialize()
         running = True
@@ -30,16 +38,18 @@ def run(game_world):
                 if event.type == SDL_QUIT:
                     running = False
                     break
-                if event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
+                game_world.handle_event(event)
+                if _quit_requested(game_world):
                     running = False
                     break
-                game_world.handle_event(event)
 
             if not running:
                 break
 
             current_time = get_time()
-            game_world.update(current_time - previous_frame_time)
+            game_world.update(
+                min(current_time - previous_frame_time, MAX_DELTA_TIME)
+            )
             previous_frame_time = current_time
 
             clear_canvas()

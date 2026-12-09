@@ -4,6 +4,7 @@ from combat import rectangles_overlap
 from pico2d import draw_rectangle
 from sprites import (
     ANIMATION_SPEED_MULTIPLIER,
+    HIT_FLASH_DURATION,
     draw_sprite,
     draw_sprite_region,
 )
@@ -146,6 +147,7 @@ class Enemy:
         self.stun_time_remaining = 0.0
         self.has_hit_player = False
         self.animation_time = 0.0
+        self.hit_flash_time = 0.0
         # (left, right) of the platform the enemy stands on, so walking
         # enemies stop at the edge instead of stepping into the air.
         self.walk_range = None
@@ -188,6 +190,7 @@ class Enemy:
 
         self.health = max(0, self.health - damage)
         self.is_alive = self.health > 0
+        self.hit_flash_time = HIT_FLASH_DURATION
         return not self.is_alive
 
     def apply_damage_over_time(self, damage_per_second, duration):
@@ -210,9 +213,12 @@ class Enemy:
         if elapsed <= 0:
             return False
 
+        # Damage over time ticks every frame; it must not retrigger the flash.
+        flash_time = self.hit_flash_time
         enemy_defeated = self.take_damage(
             self.dot_damage_per_second * elapsed
         )
+        self.hit_flash_time = flash_time
         self.dot_time_remaining = max(0.0, self.dot_time_remaining - elapsed)
         if enemy_defeated or self.dot_time_remaining == 0:
             self.dot_damage_per_second = 0.0
@@ -340,6 +346,7 @@ class Enemy:
             99,
             flip_x=self.facing_direction < 0,
             pivot_x=100,
+            flash=self.hit_flash_time / HIT_FLASH_DURATION,
         )
         if self.attack_active_time_remaining > 0 and self.attack_bounds:
             (

@@ -21,7 +21,12 @@ import map_structure
 from combat import circle_overlaps_rectangle, rectangles_overlap
 from combat import segment_intersects_rectangle
 from skull_sprite_data import SKULL_SPRITES
-from sprites import draw_sprite, draw_translucent_rectangle, get_image
+from sprites import (
+    HIT_FLASH_DURATION,
+    draw_sprite,
+    draw_translucent_rectangle,
+    get_image,
+)
 
 # --------------------------------------------------------------------------
 # Arena (the boss room uses the last sewer room art, scaled up)
@@ -167,7 +172,7 @@ DRONE_SCALE = 0.62
 DRONE_SPAWN_OFFSET = (85.0, 150.0)
 
 
-def _draw(name, frame, x, bottom, scale, flip=False, angle=0.0):
+def _draw(name, frame, x, bottom, scale, flip=False, angle=0.0, flash=0.0):
     filename, count, width, height, pivot = SKULL_SPRITES[name]
     frame = min(max(int(frame), 0), count - 1)
     draw_sprite(
@@ -185,12 +190,14 @@ def _draw(name, frame, x, bottom, scale, flip=False, angle=0.0):
         flip_x=flip,
         pivot_x=pivot,
         angle=angle,
+        flash=flash,
     )
 
 
-def _draw_centered(name, frame, x, y, scale, flip=False, angle=0.0):
+def _draw_centered(name, frame, x, y, scale, flip=False, angle=0.0,
+                   flash=0.0):
     height = SKULL_SPRITES[name][3]
-    _draw(name, frame, x, y - height * scale / 2, scale, flip, angle)
+    _draw(name, frame, x, y - height * scale / 2, scale, flip, angle, flash)
 
 
 def frame_count(name):
@@ -229,6 +236,11 @@ class _Damageable:
         self.is_alive = True
         self.dot_damage_per_second = 0.0
         self.dot_time_remaining = 0.0
+        self.hit_flash_time = 0.0
+
+    @property
+    def hit_flash(self):
+        return self.hit_flash_time / HIT_FLASH_DURATION
 
     def try_parry(self):
         return False
@@ -242,6 +254,7 @@ class _Damageable:
         if not self.can_take_damage():
             return False
         self.health = max(0.0, self.health - damage)
+        self.hit_flash_time = HIT_FLASH_DURATION
         if self.health == 0:
             self.is_alive = False
             self.on_defeated()
@@ -269,7 +282,10 @@ class _Damageable:
             return False
         defeated = False
         if self.can_take_damage():
+            # Ticks every frame; it must not retrigger the hit flash.
+            flash_time = self.hit_flash_time
             defeated = self.take_damage(self.dot_damage_per_second * elapsed)
+            self.hit_flash_time = flash_time
         self.dot_time_remaining = max(0.0, self.dot_time_remaining - elapsed)
         if defeated or self.dot_time_remaining == 0:
             self.dot_damage_per_second = 0.0
@@ -584,11 +600,13 @@ class Bomber(_Damageable):
             progress = 1 - self.fuse_remaining / BOMBER_FUSE_DURATION
             frame = int(progress * frame_count("bomber_fuse"))
             _draw("bomber_fuse", frame, self.x - camera_x,
-                  self.y - camera_y, BOMBER_SCALE, flip)
+                  self.y - camera_y, BOMBER_SCALE, flip,
+                  flash=self.hit_flash)
         else:
             frame = int(self.age / 0.1) % frame_count("bomber_walk")
             _draw("bomber_walk", frame, self.x - camera_x,
-                  self.y - camera_y, BOMBER_SCALE, flip)
+                  self.y - camera_y, BOMBER_SCALE, flip,
+                  flash=self.hit_flash)
         _draw_health(self, camera_x, camera_y)
 
 
@@ -651,7 +669,8 @@ class Drone(_Damageable):
             return
         frame = int(self.time / 0.09) % frame_count("drone_hover")
         _draw_centered("drone_hover", frame, self.x - camera_x,
-                       self.y - camera_y, DRONE_SCALE)
+                       self.y - camera_y, DRONE_SCALE,
+                       flash=self.hit_flash)
         _draw_health(self, camera_x, camera_y)
 
 
@@ -941,7 +960,7 @@ class SkullBoss(_Damageable):
             return
         name, frame = self._current_frame()
         _draw(name, frame, self.x - camera_x, self.y - camera_y, BOSS_SCALE,
-              flip=self.facing_direction < 0)
+              flip=self.facing_direction < 0, flash=self.hit_flash)
         if self.action == ACTION_DRILL and self.drill_stage == "windup":
             left, bottom, right, top = self.bounds
             draw_translucent_rectangle(

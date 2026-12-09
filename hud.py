@@ -1,36 +1,83 @@
-"""Player HUD: 창귀 portrait, 착란 gauge and HP bar (기획서 그림 14).
+"""In-game HUD (기획서 그림 14 창귀/착란 UI, 그림 23 HUD).
 
-A round portrait holds a skull that rises from the bottom as the player
-carries more 창귀; once it is fully visible the thin red 착란 gauge above the
-HP bar starts filling. The HP bar below is hatched with diagonal strokes.
+Bottom-left corner, left to right:
+  * 창귀 portrait - a skull rises from the bottom as more 창귀 is carried;
+    once fully visible the 착란 gauge starts filling. Small pips above it
+    show the exact 창귀 count.
+  * 착란 gauge (thin red bar) over the hatched HP bar.
+  * Above the bars: the two spells of the weapon in hand (large) and the
+    two spells of the stowed weapon (small, greyed out).
+  * 총 잔탄수: a vertical magazine gauge at the right end of the bars.
+The mouse cursor is replaced by a crosshair; while 강 is active a small
+"강" badge with its remaining time follows the cursor.
 """
+
+from math import exp
 
 from pico2d import draw_circle, draw_line, draw_rectangle
 
+import text
 from player import (
     CANVAS_HEIGHT,
+    GUN_MAGAZINE_SIZE,
+    GUN_MODE_POSSESSED,
+    GUN_RELOAD_DURATION,
+    JEOL_COOLDOWN_DURATION,
+    KANG_DURATION,
     MADNESS_MAX,
     MADNESS_SAFE_SPIRIT,
     PLAYER_MAX_HEALTH,
+    SPIRIT_COST,
+    SPIRIT_MAX,
+    WEAPON_GUN,
+    WEAPON_SWORD,
 )
 
 HUD_MARGIN = 20
 PORTRAIT_RADIUS = 34
 PORTRAIT_CENTER_X = HUD_MARGIN + PORTRAIT_RADIUS
-PORTRAIT_CENTER_Y = CANVAS_HEIGHT - HUD_MARGIN - PORTRAIT_RADIUS
+PORTRAIT_CENTER_Y = HUD_MARGIN + PORTRAIT_RADIUS
 PORTRAIT_BOTTOM = PORTRAIT_CENTER_Y - PORTRAIT_RADIUS
+PORTRAIT_TOP = PORTRAIT_CENTER_Y + PORTRAIT_RADIUS
 PORTRAIT_INNER_RADIUS = PORTRAIT_RADIUS - 3
+
+SPIRIT_PIP_SIZE = 9
+SPIRIT_PIP_SPACING = 13
+SPIRIT_PIP_BOTTOM = PORTRAIT_TOP + 8
 
 # Both bars start just inside the portrait's right edge, as in the sketch.
 BAR_LEFT = PORTRAIT_CENTER_X + PORTRAIT_RADIUS - 2
-BAR_WIDTH = 200
+BAR_WIDTH = 290
+BAR_RIGHT = BAR_LEFT + BAR_WIDTH
 MADNESS_BAR_HEIGHT = 7
 MADNESS_BAR_BOTTOM = PORTRAIT_CENTER_Y + 5
+MADNESS_BAR_TOP = MADNESS_BAR_BOTTOM + MADNESS_BAR_HEIGHT
 HEALTH_BAR_HEIGHT = 18
 HEALTH_BAR_TOP = PORTRAIT_CENTER_Y - 1
 HEALTH_BAR_BOTTOM = HEALTH_BAR_TOP - HEALTH_BAR_HEIGHT
 HATCH_SPACING = 12
 HATCH_SLANT = 9
+
+SPELL_BOTTOM = MADNESS_BAR_TOP + 12
+ACTIVE_SPELL_SIZE = 42
+ACTIVE_SPELL_GAP = 8
+STANDBY_SPELL_SIZE = 30
+STANDBY_SPELL_GAP = 6
+ACTIVE_SPELL_LEFT = BAR_LEFT + 14
+STANDBY_SPELL_LEFT = (
+    ACTIVE_SPELL_LEFT + 2 * ACTIVE_SPELL_SIZE + ACTIVE_SPELL_GAP + 26
+)
+
+AMMO_LEFT = BAR_RIGHT + 18
+AMMO_WIDTH = 18
+AMMO_BOTTOM = HUD_MARGIN
+AMMO_HEIGHT = 112
+AMMO_CELL_GAP = 3
+
+CROSSHAIR_RADIUS = 9
+CROSSHAIR_ARM = 15
+KANG_BADGE_RADIUS = 14
+KANG_BADGE_OFFSET = (18, -30)
 
 FRAME_COLOR = (232, 232, 232)
 PORTRAIT_BACKGROUND = (24, 26, 32)
@@ -40,7 +87,31 @@ SOCKET_COLOR = (24, 26, 32)
 MADNESS_COLOR = (226, 38, 44)
 HEALTH_COLOR = (196, 72, 78)
 HATCH_COLOR = (70, 18, 24)
+HEALTH_TRAIL_COLOR = (240, 214, 200)
+SPIRIT_COLOR = (166, 112, 224)
+EMPTY_COLOR = (64, 69, 76)
+SPELL_BACKGROUND = (30, 33, 40)
+SPELL_COOLDOWN_COLOR = (12, 13, 16)
+STANDBY_FRAME_COLOR = (130, 134, 142)
+STANDBY_TEXT_COLOR = (130, 134, 142)
+LOCKED_TEXT_COLOR = (96, 100, 108)
+KANG_COLOR = (94, 196, 132)
+NO_SPIRIT_COLOR = (226, 38, 44)
+AMMO_COLOR = (236, 201, 102)
+POSSESSED_AMMO_COLOR = (166, 112, 224)
+RELOAD_COLOR = (120, 104, 60)
+CROSSHAIR_COLOR = (245, 245, 245)
 MADNESS_SHAKE_RATIO = 0.75
+# Lost HP lingers as a pale bar, then drains away, so hits read clearly.
+HEALTH_TRAIL_HOLD = 0.45
+HEALTH_TRAIL_RATE = 6.0
+
+# (name, key) per weapon. 붐 and 풀 리로드 are planned but not in the beta,
+# so they are shown locked.
+WEAPON_SPELLS = {
+    WEAPON_SWORD: (("절", "Q"), ("강", "F")),
+    WEAPON_GUN: (("붐", None), ("풀리로드", None)),
+}
 
 # '#' bone, 'o' eye socket, 'n' nose, '.' empty. Row 0 is the top.
 SKULL_PIXELS = (
@@ -64,15 +135,63 @@ SKULL_REST_BOTTOM = PORTRAIT_CENTER_Y - SKULL_HEIGHT / 2 - 3
 SKULL_HIDDEN_BOTTOM = PORTRAIT_BOTTOM - SKULL_HEIGHT
 
 
+class _HealthTrail:
+    """Pale bar showing recently lost HP: holds briefly, then drains."""
+
+    def __init__(self):
+        self.player = None
+        self.value = 0.0
+        self.last_health = 0.0
+        self.hold = 0.0
+
+    def update(self, player, delta_time):
+        if (
+            self.player is not player
+            or player.health >= self.value
+            or player.health > self.last_health
+        ):
+            self.player = player
+            self.value = player.health
+            self.last_health = player.health
+            self.hold = 0.0
+            return
+        if player.health < self.last_health:
+            # Every new hit restarts the hold, so combos stay readable.
+            self.hold = HEALTH_TRAIL_HOLD
+        self.last_health = player.health
+        if self.hold > 0:
+            self.hold = max(0.0, self.hold - delta_time)
+            return
+        self.value = player.health + (self.value - player.health) * exp(
+            -HEALTH_TRAIL_RATE * delta_time
+        )
+        if self.value - player.health < 0.05:
+            self.value = player.health
+
+    def value_for(self, player):
+        return self.value if self.player is player else player.health
+
+
+_health_trail = _HealthTrail()
+
+
+def update_hud(player, delta_time):
+    """Advance HUD animations (the trailing damage bar)."""
+    _health_trail.update(player, delta_time)
+
+
 def skull_emergence(spirit):
     """0 = hidden below the frame, 1 = fully risen (when 착란 starts)."""
     return min(max(spirit / (MADNESS_SAFE_SPIRIT + 1), 0.0), 1.0)
 
 
-def _eye_color(madness_ratio):
+def _clamp01(value):
+    return min(max(value, 0.0), 1.0)
+
+
+def _blend(color_a, color_b, ratio):
     return tuple(
-        round(socket + (glow - socket) * madness_ratio)
-        for socket, glow in zip(SOCKET_COLOR, MADNESS_COLOR)
+        round(a + (b - a) * ratio) for a, b in zip(color_a, color_b)
     )
 
 
@@ -82,6 +201,18 @@ def _inside_portrait(x, y):
     return dx * dx + dy * dy <= PORTRAIT_INNER_RADIUS ** 2
 
 
+def _outline(left, bottom, right, top, color, thickness=1):
+    for inset in range(thickness):
+        draw_rectangle(
+            left + inset,
+            bottom + inset,
+            right - inset,
+            top - inset,
+            *color,
+        )
+
+
+# --- 창귀 portrait --------------------------------------------------------
 def _draw_skull(spirit, madness_ratio, time):
     emergence = skull_emergence(spirit)
     if emergence <= 0:
@@ -94,7 +225,7 @@ def _draw_skull(spirit, madness_ratio, time):
         left += 1 if int(time * 30) % 2 else -1
     colors = {
         "#": BONE_COLOR,
-        "o": _eye_color(madness_ratio),
+        "o": _blend(SOCKET_COLOR, MADNESS_COLOR, madness_ratio),
         "n": SOCKET_COLOR,
     }
     rows = len(SKULL_PIXELS)
@@ -128,7 +259,7 @@ def _draw_skull(spirit, madness_ratio, time):
 
 
 def _draw_portrait(player):
-    madness_ratio = player.madness / MADNESS_MAX
+    madness_ratio = _clamp01(player.madness / MADNESS_MAX)
     draw_circle(
         PORTRAIT_CENTER_X,
         PORTRAIT_CENTER_Y,
@@ -146,46 +277,66 @@ def _draw_portrait(player):
         )
 
 
+def _draw_spirit_pips(player):
+    for index in range(SPIRIT_MAX):
+        left = HUD_MARGIN + index * SPIRIT_PIP_SPACING
+        draw_rectangle(
+            left,
+            SPIRIT_PIP_BOTTOM,
+            left + SPIRIT_PIP_SIZE,
+            SPIRIT_PIP_BOTTOM + SPIRIT_PIP_SIZE,
+            *(SPIRIT_COLOR if index < player.spirit else EMPTY_COLOR),
+            filled=True,
+        )
+
+
+# --- 착란 / HP bars -------------------------------------------------------
 def _draw_madness_bar(player):
-    top = MADNESS_BAR_BOTTOM + MADNESS_BAR_HEIGHT
     draw_rectangle(
         BAR_LEFT,
         MADNESS_BAR_BOTTOM,
-        BAR_LEFT + BAR_WIDTH,
-        top,
+        BAR_RIGHT,
+        MADNESS_BAR_TOP,
         *BAR_BACKGROUND,
         filled=True,
     )
-    fill_width = BAR_WIDTH * min(player.madness / MADNESS_MAX, 1.0)
+    fill_width = BAR_WIDTH * _clamp01(player.madness / MADNESS_MAX)
     if fill_width > 0:
         draw_rectangle(
             BAR_LEFT,
             MADNESS_BAR_BOTTOM,
             BAR_LEFT + fill_width,
-            top,
+            MADNESS_BAR_TOP,
             *MADNESS_COLOR,
             filled=True,
         )
-    draw_rectangle(
-        BAR_LEFT,
-        MADNESS_BAR_BOTTOM,
-        BAR_LEFT + BAR_WIDTH,
-        top,
-        *MADNESS_COLOR,
-    )
+    _outline(BAR_LEFT, MADNESS_BAR_BOTTOM, BAR_RIGHT, MADNESS_BAR_TOP,
+             MADNESS_COLOR)
 
 
 def _draw_health_bar(player):
     draw_rectangle(
         BAR_LEFT,
         HEALTH_BAR_BOTTOM,
-        BAR_LEFT + BAR_WIDTH,
+        BAR_RIGHT,
         HEALTH_BAR_TOP,
         *BAR_BACKGROUND,
         filled=True,
     )
-    health_ratio = min(max(player.health / PLAYER_MAX_HEALTH, 0.0), 1.0)
+    health_ratio = _clamp01(player.health / PLAYER_MAX_HEALTH)
     fill_right = BAR_LEFT + BAR_WIDTH * health_ratio
+    trail_ratio = _clamp01(
+        _health_trail.value_for(player) / PLAYER_MAX_HEALTH
+    )
+    if trail_ratio > health_ratio:
+        draw_rectangle(
+            fill_right,
+            HEALTH_BAR_BOTTOM,
+            BAR_LEFT + BAR_WIDTH * trail_ratio,
+            HEALTH_BAR_TOP,
+            *HEALTH_TRAIL_COLOR,
+            filled=True,
+        )
     if health_ratio > 0:
         draw_rectangle(
             BAR_LEFT,
@@ -205,18 +356,213 @@ def _draw_health_bar(player):
                 *HATCH_COLOR,
             )
             stroke_x += HATCH_SPACING
-    draw_rectangle(
-        BAR_LEFT,
-        HEALTH_BAR_BOTTOM,
-        BAR_LEFT + BAR_WIDTH,
-        HEALTH_BAR_TOP,
-        *FRAME_COLOR,
+    _outline(BAR_LEFT, HEALTH_BAR_BOTTOM, BAR_RIGHT, HEALTH_BAR_TOP,
+             FRAME_COLOR)
+    text.draw_text(
+        "HP",
+        (BAR_LEFT + BAR_RIGHT) / 2,
+        (HEALTH_BAR_BOTTOM + HEALTH_BAR_TOP) / 2,
+        13,
+        FRAME_COLOR,
+        align=text.ALIGN_CENTER,
+        bold=True,
     )
 
 
-def draw_player_status(player):
-    """Draw the portrait and bars in the upper-left corner."""
-    # Bars first so the portrait frame overlaps their left ends.
+# --- spells -----------------------------------------------------------------
+def spell_states(player, weapon):
+    """Return [(name, key, state, ratio)] for the two spells of ``weapon``.
+
+    state is one of "ready", "cooldown" (ratio = remaining), "active"
+    (ratio = remaining duration), "no_spirit" or "locked".
+    """
+    states = []
+    has_spirit = player.spirit >= SPIRIT_COST
+    for name, key in WEAPON_SPELLS[weapon]:
+        if key is None:
+            states.append((name, key, "locked", 0.0))
+        elif name == "절":
+            ratio = _clamp01(
+                player.jeol_cooldown_remaining / JEOL_COOLDOWN_DURATION
+            )
+            if ratio > 0:
+                states.append((name, key, "cooldown", ratio))
+            else:
+                # A possessed-shot mark lets 절 dash for free.
+                states.append((name, key, "ready", 0.0))
+        else:
+            ratio = _clamp01(player.kang_time_remaining / KANG_DURATION)
+            if ratio > 0:
+                states.append((name, key, "active", ratio))
+            elif has_spirit:
+                states.append((name, key, "ready", 0.0))
+            else:
+                states.append((name, key, "no_spirit", 0.0))
+    return states
+
+
+def _draw_spell(left, size, name, key, state, ratio, standby):
+    bottom = SPELL_BOTTOM
+    right = left + size
+    top = bottom + size
+    draw_rectangle(left, bottom, right, top, *SPELL_BACKGROUND, filled=True)
+    if state == "cooldown":
+        draw_rectangle(
+            left,
+            top - size * ratio,
+            right,
+            top,
+            *SPELL_COOLDOWN_COLOR,
+            filled=True,
+        )
+    elif state == "active":
+        draw_rectangle(
+            left,
+            bottom,
+            left + size * ratio,
+            bottom + 4,
+            *KANG_COLOR,
+            filled=True,
+        )
+
+    if standby:
+        frame_color = STANDBY_FRAME_COLOR
+        text_color = STANDBY_TEXT_COLOR
+    elif state == "active":
+        frame_color = KANG_COLOR
+        text_color = KANG_COLOR
+    elif state == "no_spirit":
+        frame_color = NO_SPIRIT_COLOR
+        text_color = STANDBY_TEXT_COLOR
+    elif state == "locked":
+        frame_color = STANDBY_FRAME_COLOR
+        text_color = LOCKED_TEXT_COLOR
+    elif state == "cooldown":
+        frame_color = FRAME_COLOR
+        text_color = STANDBY_TEXT_COLOR
+    else:
+        frame_color = FRAME_COLOR
+        text_color = FRAME_COLOR
+    _outline(left, bottom, right, top, frame_color,
+             thickness=1 if standby else 2)
+
+    text.draw_text(
+        name,
+        left + size / 2,
+        bottom + size / 2 + (0 if standby or key is None else 3),
+        13 if standby else 18,
+        text_color,
+        align=text.ALIGN_CENTER,
+        bold=True,
+        max_width=size - 6,
+    )
+    if key is not None and not standby:
+        text.draw_text(key, right - 4, bottom + 8, 10, text_color,
+                       align=text.ALIGN_RIGHT)
+
+
+def _draw_spells(player):
+    standby_weapon = (
+        WEAPON_GUN if player.weapon == WEAPON_SWORD else WEAPON_SWORD
+    )
+    for index, spell in enumerate(spell_states(player, player.weapon)):
+        left = ACTIVE_SPELL_LEFT + index * (
+            ACTIVE_SPELL_SIZE + ACTIVE_SPELL_GAP
+        )
+        _draw_spell(left, ACTIVE_SPELL_SIZE, *spell, standby=False)
+    for index, spell in enumerate(spell_states(player, standby_weapon)):
+        left = STANDBY_SPELL_LEFT + index * (
+            STANDBY_SPELL_SIZE + STANDBY_SPELL_GAP
+        )
+        _draw_spell(left, STANDBY_SPELL_SIZE, *spell, standby=True)
+
+
+# --- 총 잔탄수 -------------------------------------------------------------
+def _draw_ammo(player):
+    right = AMMO_LEFT + AMMO_WIDTH
+    top = AMMO_BOTTOM + AMMO_HEIGHT
+    draw_rectangle(AMMO_LEFT, AMMO_BOTTOM, right, top, *BAR_BACKGROUND,
+                   filled=True)
+    cell_height = (
+        AMMO_HEIGHT - AMMO_CELL_GAP * (GUN_MAGAZINE_SIZE + 1)
+    ) / GUN_MAGAZINE_SIZE
+    ammo_color = (
+        POSSESSED_AMMO_COLOR
+        if player.gun_mode == GUN_MODE_POSSESSED
+        else AMMO_COLOR
+    )
+    if player.is_reloading:
+        reload_ratio = _clamp01(
+            1 - player.reload_time_remaining / GUN_RELOAD_DURATION
+        )
+        draw_rectangle(
+            AMMO_LEFT + AMMO_CELL_GAP,
+            AMMO_BOTTOM + AMMO_CELL_GAP,
+            right - AMMO_CELL_GAP,
+            AMMO_BOTTOM + AMMO_CELL_GAP
+            + (AMMO_HEIGHT - 2 * AMMO_CELL_GAP) * reload_ratio,
+            *RELOAD_COLOR,
+            filled=True,
+        )
+    else:
+        for index in range(player.ammo):
+            cell_bottom = AMMO_BOTTOM + AMMO_CELL_GAP + index * (
+                cell_height + AMMO_CELL_GAP
+            )
+            draw_rectangle(
+                AMMO_LEFT + AMMO_CELL_GAP,
+                cell_bottom,
+                right - AMMO_CELL_GAP,
+                cell_bottom + cell_height,
+                *ammo_color,
+                filled=True,
+            )
+    _outline(AMMO_LEFT, AMMO_BOTTOM, right, top,
+             FRAME_COLOR if player.weapon == WEAPON_GUN
+             else STANDBY_FRAME_COLOR)
+
+
+# --- cursor -----------------------------------------------------------------
+def _draw_cursor(player):
+    x = player.mouse_x
+    y = CANVAS_HEIGHT - player.mouse_y
+    draw_circle(x, y, CROSSHAIR_RADIUS, *CROSSHAIR_COLOR)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        draw_line(
+            x + dx * 4,
+            y + dy * 4,
+            x + dx * CROSSHAIR_ARM,
+            y + dy * CROSSHAIR_ARM,
+            *CROSSHAIR_COLOR,
+        )
+    kang_ratio = _clamp01(player.kang_time_remaining / KANG_DURATION)
+    if kang_ratio > 0:
+        badge_x = x + KANG_BADGE_OFFSET[0]
+        badge_y = y + KANG_BADGE_OFFSET[1]
+        draw_circle(badge_x, badge_y, KANG_BADGE_RADIUS, *SPELL_BACKGROUND,
+                    filled=True)
+        # Remaining time drains the coloured ring from full to a sliver.
+        draw_circle(badge_x, badge_y, KANG_BADGE_RADIUS, *KANG_COLOR)
+        draw_rectangle(
+            badge_x - KANG_BADGE_RADIUS,
+            badge_y - KANG_BADGE_RADIUS - 5,
+            badge_x - KANG_BADGE_RADIUS + 2 * KANG_BADGE_RADIUS * kang_ratio,
+            badge_y - KANG_BADGE_RADIUS - 3,
+            *KANG_COLOR,
+            filled=True,
+        )
+        text.draw_text("강", badge_x, badge_y, 13, KANG_COLOR,
+                       align=text.ALIGN_CENTER, bold=True)
+
+
+def draw_hud(player, show_cursor=True):
+    """Draw the whole player HUD (bottom-left) and the crosshair."""
+    _draw_spells(player)
+    _draw_ammo(player)
+    # Bars before the portrait so its frame overlaps their left ends.
     _draw_madness_bar(player)
     _draw_health_bar(player)
     _draw_portrait(player)
+    _draw_spirit_pips(player)
+    if show_cursor:
+        _draw_cursor(player)

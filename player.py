@@ -21,7 +21,11 @@ from pico2d import (
 )
 
 from combat import SPIRIT_MARK_SIZE, Projectile, segment_intersects_rectangle
-from sprites import ANIMATION_SPEED_MULTIPLIER, draw_sprite
+from sprites import (
+    ANIMATION_SPEED_MULTIPLIER,
+    HIT_FLASH_DURATION,
+    draw_sprite,
+)
 
 
 CANVAS_WIDTH = 1200
@@ -96,6 +100,9 @@ GUN_MAGAZINE_SIZE = 5
 GUN_RELOAD_DURATION = 1.0
 PLAYER_MAX_HEALTH = 100
 PLAYER_INVULNERABILITY_DURATION = 0.6
+# While invulnerable after a hit the sprite flashes, then blinks.
+PLAYER_BLINK_INTERVAL = 0.07
+PLAYER_BLINK_OPACITY = 0.35
 
 LEFT_KEYS = (SDLK_a, SDLK_LEFT)
 RIGHT_KEYS = (SDLK_d, SDLK_RIGHT)
@@ -587,8 +594,10 @@ class Player:
         ):
             return
         if self.is_grounded:
+            # Walked off a ledge: show the falling half of the jump.
             self.is_grounded = False
             self.vertical_velocity = 0.0
+            self.jump_animation_time = JUMP_ANIMATION_DURATION / 2
         if delta_time == 0:
             return
 
@@ -697,6 +706,7 @@ class Player:
         if self.jeol_effect is not None:
             self._draw_jeol_effect(camera_x, camera_y)
         screen_x = self.x - camera_x
+        hurt_style = self._hurt_style()
         is_attacking = (
             self.weapon == WEAPON_SWORD
             and self.sword_attack_time_remaining > 0
@@ -729,6 +739,7 @@ class Player:
                 ATTACK_SPRITE_WIDTH,
                 ATTACK_SPRITE_HEIGHT,
                 flip_x=self.facing_direction < 0,
+                **hurt_style,
                 pivot_x=80,
             )
         elif not self.is_grounded:
@@ -753,6 +764,7 @@ class Player:
                 PLAYER_SPRITE_WIDTH,
                 PLAYER_SPRITE_HEIGHT,
                 flip_x=self.facing_direction < 0,
+                **hurt_style,
                 pivot_x=52.5,
             )
         elif self._get_horizontal_direction():
@@ -770,6 +782,7 @@ class Player:
                 PLAYER_SPRITE_WIDTH,
                 PLAYER_SPRITE_HEIGHT,
                 flip_x=self.facing_direction < 0,
+                **hurt_style,
                 pivot_x=56,
             )
         else:
@@ -787,9 +800,24 @@ class Player:
                 IDLE_SPRITE_WIDTH,
                 IDLE_SPRITE_HEIGHT,
                 flip_x=self.facing_direction < 0,
+                **hurt_style,
                 pivot_x=42,
             )
 
+
+    def _hurt_style(self):
+        """Hit flash right after damage, then blinking until i-frames end."""
+        if self.invulnerability_time_remaining <= 0 or self.health <= 0:
+            return {}
+        since_hit = (
+            PLAYER_INVULNERABILITY_DURATION
+            - self.invulnerability_time_remaining
+        )
+        if since_hit < HIT_FLASH_DURATION:
+            return {"flash": 1 - since_hit / HIT_FLASH_DURATION}
+        if int(since_hit / PLAYER_BLINK_INTERVAL) % 2:
+            return {"opacity": PLAYER_BLINK_OPACITY}
+        return {}
 
     def set_camera_x(self, camera_x):
         self.camera_x = camera_x

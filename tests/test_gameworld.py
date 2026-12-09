@@ -31,7 +31,8 @@ from enemy import (
     Enemy,
     EnemyMissile,
 )
-from gameworld import GameWorld
+from gameworld import CAMERA_LOOK_AHEAD, GameWorld
+import hud
 import map_structure
 from player import (
     CANVAS_HEIGHT,
@@ -183,25 +184,13 @@ class GameWorldTests(unittest.TestCase):
             patch("combat.draw_rectangle") as draw_combat,
             patch("enemy.draw_sprite"),
             patch("enemy.draw_rectangle"),
-            patch("hud.draw_rectangle"),
-            patch("hud.draw_circle"),
-            patch("hud.draw_line"),
+            patch("hud.draw_hud") as draw_hud,
         ):
             world.draw()
 
-        self.assertEqual(draw_floor.call_count, 14)
-        cooldown_fills = [
-            call.args
-            for call in draw_floor.call_args_list
-            if call.args[4:7] == (168, 222, 255)
-        ]
-        self.assertEqual(len(cooldown_fills), 1)
-        self.assertAlmostEqual(
-            cooldown_fills[0][2] - cooldown_fills[0][0],
-            50,
-        )
-        self.assertLess(cooldown_fills[0][0], CANVAS_WIDTH / 2)
-        self.assertGreater(cooldown_fills[0][1], CANVAS_HEIGHT / 2)
+        # The world itself only paints the background; the HUD is hud.py's.
+        self.assertEqual(draw_floor.call_count, 1)
+        draw_hud.assert_called_once_with(world.player, show_cursor=True)
         self.assertEqual(draw_player.call_count, 1)
         self.assertEqual(draw_combat.call_count, 2)
         world.finalize()
@@ -240,9 +229,10 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.ground_y, player.y)
         self.assertTrue(player.is_grounded)
         self.assertGreater(world.camera_y, 0)
+        # The camera looks ahead in the facing direction (right at start).
         self.assertAlmostEqual(
             player.x - world.camera_x,
-            CANVAS_WIDTH / 2,
+            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
         )
         self.assertAlmostEqual(
             player.y + PLAYER_HEIGHT / 2 - world.camera_y,
@@ -266,7 +256,8 @@ class GameWorldTests(unittest.TestCase):
         self.assertGreater(world.camera_x, 0)
         self.assertAlmostEqual(
             world.player.x - world.camera_x,
-            CANVAS_WIDTH / 2,
+            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
+            delta=10,
         )
 
         world.player.x = world.map_width - PLAYER_WIDTH
@@ -280,7 +271,7 @@ class GameWorldTests(unittest.TestCase):
         )
         self.assertAlmostEqual(
             world.player.x - world.camera_x,
-            CANVAS_WIDTH / 2,
+            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
         )
         world.finalize()
 
@@ -297,10 +288,6 @@ class GameWorldTests(unittest.TestCase):
         world.update(0.1)
 
         self.assertEqual(player.x, 590)
-        self.assertAlmostEqual(
-            player.x - world.camera_x,
-            CANVAS_WIDTH / 2,
-        )
         world.finalize()
 
     def test_camera_keeps_player_centered_vertically(self):
@@ -548,11 +535,14 @@ class GameWorldTests(unittest.TestCase):
         world.enemies = []
         player = world.player
         player.x = CANVAS_WIDTH + 300
-        world.update(0)
+        world.refresh_camera()
         player.switch_weapon()
         player.toggle_gun_mode()
         screen_mouse_x = 200
         mouse_y = 1000
+        # The mark lands on the world point under the cursor at click time,
+        # even though the camera keeps easing while the shot flies.
+        expected_mark = (screen_mouse_x + world.camera_x, mouse_y)
 
         world.handle_event(
             SimpleNamespace(
@@ -567,13 +557,10 @@ class GameWorldTests(unittest.TestCase):
             if world.spirit_mark is not None:
                 break
 
-        self.assertEqual(
-            world.spirit_mark,
-            (screen_mouse_x + world.camera_x, mouse_y),
-        )
+        self.assertEqual(world.spirit_mark, expected_mark)
         world.finalize()
 
-    def test_all_hud_elements_are_grouped_in_the_upper_left(self):
+    def test_all_hud_elements_are_grouped_in_the_bottom_left(self):
         world = GameWorld()
         world.initialize()
         world.player.switch_weapon()
@@ -589,30 +576,27 @@ class GameWorldTests(unittest.TestCase):
             patch("hud.draw_circle") as draw_portrait,
             patch("hud.draw_line"),
         ):
-            world.draw()
+            world.draw(show_cursor=False)
 
-        hud_draws = [
+        world_draws = [
             call.args
             for call in draw_ui.call_args_list
-            if call.args[:4] not in (
-                (0, 0, CANVAS_WIDTH, FLOOR_HEIGHT),
-                (0, 0, CANVAS_WIDTH, CANVAS_HEIGHT),
-            )
+            if call.args[:4] != (0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
         ]
-        hud_draws += [call.args for call in draw_status.call_args_list]
-        self.assertTrue(draw_status.called)
+        self.assertEqual(world_draws, [])
+        hud_draws = [call.args for call in draw_status.call_args_list]
+        self.assertTrue(hud_draws)
         self.assertTrue(draw_portrait.called)
         for x, y, radius, *_ in (
             call.args for call in draw_portrait.call_args_list
         ):
             self.assertGreaterEqual(x - radius, 20)
-            self.assertLessEqual(y + radius, CANVAS_HEIGHT - 20)
-        self.assertTrue(hud_draws)
+            self.assertGreaterEqual(y - radius, 20)
         for left, bottom, right, top, *_ in hud_draws:
             self.assertGreaterEqual(left, 20)
-            self.assertGreaterEqual(bottom, CANVAS_HEIGHT / 2)
+            self.assertGreaterEqual(bottom, 20)
             self.assertLess(right, CANVAS_WIDTH / 2)
-            self.assertLessEqual(top, CANVAS_HEIGHT - 20)
+            self.assertLess(top, CANVAS_HEIGHT / 4)
 
         world.finalize()
 
@@ -899,12 +883,12 @@ class GameWorldTests(unittest.TestCase):
 
         with (
             patch("map_structure.draw"),
-            patch("gameworld.draw_rectangle") as draw_ui,
+            patch("gameworld.draw_rectangle"),
             patch("player.draw_sprite"),
             patch("combat.draw_rectangle"),
             patch("enemy.draw_sprite"),
             patch("enemy.draw_rectangle"),
-            patch("hud.draw_rectangle"),
+            patch("hud.draw_rectangle") as draw_ui,
             patch("hud.draw_circle"),
             patch("hud.draw_line"),
         ):
@@ -913,10 +897,15 @@ class GameWorldTests(unittest.TestCase):
         kang_fills = [
             call.args
             for call in draw_ui.call_args_list
-            if call.args[4:7] == (94, 196, 132)
+            if call.args[4:7] == hud.KANG_COLOR
+            and call.args[1] == hud.SPELL_BOTTOM
+            and call.kwargs.get("filled")
         ]
         self.assertEqual(len(kang_fills), 1)
-        self.assertEqual(kang_fills[0][2] - kang_fills[0][0], 100)
+        self.assertEqual(
+            kang_fills[0][2] - kang_fills[0][0],
+            hud.ACTIVE_SPELL_SIZE,
+        )
 
         world.update(KANG_DURATION - 0.5)
         self.assertAlmostEqual(player.kang_time_remaining, 0.5)

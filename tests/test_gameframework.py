@@ -25,7 +25,7 @@ class GameFrameworkTests(unittest.TestCase):
         ):
             run(game_world)
 
-        open_canvas.assert_called_once_with(1200, 900)
+        open_canvas.assert_called_once_with(1200, 900, sync=True)
         self.assertEqual(
             game_world.mock_calls,
             [
@@ -40,9 +40,14 @@ class GameFrameworkTests(unittest.TestCase):
         delay.assert_called_once()
         close_canvas.assert_called_once_with()
 
-    def test_escape_exits_without_forwarding_the_key_event(self):
+    def test_escape_is_forwarded_and_quit_request_stops_the_loop(self):
         escape_event = SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_ESCAPE)
-        game_world = Mock(canvas_size=(1200, 900))
+        game_world = Mock(canvas_size=(1200, 900), quit_requested=False)
+
+        def request_quit(event):
+            game_world.quit_requested = True
+
+        game_world.handle_event.side_effect = request_quit
         with (
             patch("gameframework.open_canvas"),
             patch("gameframework.close_canvas") as close_canvas,
@@ -51,8 +56,7 @@ class GameFrameworkTests(unittest.TestCase):
         ):
             run(game_world)
 
-        game_world.initialize.assert_called_once_with()
-        game_world.handle_event.assert_not_called()
+        game_world.handle_event.assert_called_once_with(escape_event)
         game_world.update.assert_not_called()
         game_world.draw.assert_not_called()
         game_world.finalize.assert_called_once_with()

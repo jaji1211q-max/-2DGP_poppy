@@ -80,7 +80,7 @@ class PlayerStatusHudTest(unittest.TestCase):
             patch("hud.draw_circle") as draw_circle,
             patch("hud.draw_line") as draw_line,
         ):
-            hud.draw_player_status(player)
+            hud.draw_hud(player, show_cursor=False)
         return draw_rectangle, draw_circle, draw_line
 
     def _fills(self, draw_rectangle, color):
