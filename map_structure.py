@@ -10,7 +10,9 @@ MAP_SCALE = (CANVAS_WIDTH / 2) / SEWER_01_WIDTH
 
 SEWER_02_WIDTH = 1171 * MAP_SCALE
 SEWER_02_HEIGHT = 203 * MAP_SCALE
-SEWER_02_BOTTOM = FLOOR_HEIGHT - (203 - 175) * MAP_SCALE
+# Top edge of the brick floor under the water in sewer_02.png.
+SEWER_02_FLOOR_SURFACE = 191
+SEWER_02_BOTTOM = FLOOR_HEIGHT - (203 - SEWER_02_FLOOR_SURFACE) * MAP_SCALE
 SEWER_02_TOP = SEWER_02_BOTTOM + SEWER_02_HEIGHT
 
 SEWER_01_HEIGHT = 411 * MAP_SCALE
@@ -55,10 +57,10 @@ SEWER_01_PLATFORMS = _platforms(
     SEWER_01_BOTTOM,
     411,
     (
-        (16, 145, 137),
-        (119, 264, 220),
-        (16, 145, 292),
-        (149, 265, 358),
+        (15, 139, 135),
+        (120, 251, 218),
+        (15, 146, 294),
+        (150, 251, 355),
     ),
 )
 SEWER_02_PLATFORMS = _platforms(
@@ -66,17 +68,17 @@ SEWER_02_PLATFORMS = _platforms(
     SEWER_02_BOTTOM,
     203,
     (
-        (0, 82, 70),
-        (100, 211, 20),
-        (0, 103, 130),
-        (300, 495, 111),
-        (440, 557, 158),
-        (578, 664, 99),
-        (640, 758, 137),
-        (719, 861, 59),
-        (942, 1012, 98),
-        (1080, 1171, 97),
-        (0, 1171, 175),
+        (15, 109, 82),
+        (105, 211, 35),
+        (39, 135, 146),
+        (321, 489, 124),
+        (440, 552, 159),
+        (568, 658, 110),
+        (635, 760, 148),
+        (722, 861, 74),
+        (941, 1010, 110),
+        (1085, 1157, 97),
+        (0, 1171, SEWER_02_FLOOR_SURFACE),
     ),
 )
 SEWER_03_VERTICAL_PLATFORMS = _platforms(
@@ -84,11 +86,12 @@ SEWER_03_VERTICAL_PLATFORMS = _platforms(
     SEWER_03_VERTICAL_BOTTOM,
     456,
     (
-        (0, 106, 108),
-        (87, 201, 99),
-        (113, 203, 185),
-        (49, 154, 257),
-        (97, 203, 365),
+        (0, 47, 110),
+        (119, 190, 97),
+        (96, 190, 188),
+        (18, 91, 259),
+        (57, 150, 363),
+        (122, 203, 400),
     ),
 )
 SEWER_03_HORIZONTAL_PLATFORMS = _platforms(
@@ -96,10 +99,10 @@ SEWER_03_HORIZONTAL_PLATFORMS = _platforms(
     SEWER_03_HORIZONTAL_BOTTOM,
     192,
     (
-        (44, 159, 96),
-        (121, 320, 125),
-        (535, 630, 113),
-        (0, 630, 175),
+        (57, 150, 94),
+        (122, 312, 131),
+        (529, 612, 117),
+        (0, 630, 177),
     ),
 )
 

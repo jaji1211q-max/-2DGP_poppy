@@ -7,6 +7,7 @@ from sdl2 import (
     SDL_BLENDMODE_BLEND,
     SDL_BLENDMODE_NONE,
     SDL_SetRenderDrawBlendMode,
+    SDL_SetTextureColorMod,
 )
 
 
@@ -88,8 +89,14 @@ def draw_sprite(
     flip_x=False,
     pivot_x=None,
     angle=0,
+    opacity=1.0,
+    tint=None,
 ):
     image = _get_image(filename)
+    if opacity < 1.0:
+        image.opacify(max(0.0, opacity))
+    if tint is not None:
+        SDL_SetTextureColorMod(image.texture, *tint)
 
     column = frame_index % columns
     row = frame_index // columns
@@ -118,3 +125,7 @@ def draw_sprite(
         draw_width,
         draw_height,
     )
+    if opacity < 1.0:
+        image.opacify(1.0)
+    if tint is not None:
+        SDL_SetTextureColorMod(image.texture, 255, 255, 255)

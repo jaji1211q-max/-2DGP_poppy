@@ -1,5 +1,6 @@
-from pico2d import SDL_KEYDOWN, SDLK_1, draw_rectangle
+from pico2d import SDL_KEYDOWN, SDLK_1, SDLK_2, SDLK_3, draw_rectangle
 
+import hud
 import map_structure
 import skull
 from sprites import draw_translucent_rectangle
@@ -18,8 +19,12 @@ from enemy import (
     ENEMY_MISSILE_DAMAGE,
     ENEMY_MISSILE_SIZE,
     ENEMY_RANGED,
+    ENEMY_WIDTH,
     Enemy,
 )
+
+# Debug keys: spawn an enemy on the platform under the mouse cursor.
+SPAWN_ENEMY_KEYS = {SDLK_2: ENEMY_MELEE, SDLK_3: ENEMY_RANGED}
 from player import (
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
@@ -33,7 +38,6 @@ from player import (
     KANG_DURATION,
     Player,
     PLAYER_HEIGHT,
-    PLAYER_MAX_HEALTH,
     PLAYER_WIDTH,
     SPIRIT_MAX,
     SPELL_JEOL,
@@ -49,7 +53,9 @@ HUD_PIP_WIDTH = 16
 HUD_PIP_SPACING = 22
 HUD_BAR_HEIGHT = 12
 HUD_ROW_GAP = 10
-HUD_SPIRIT_BOTTOM = CANVAS_HEIGHT - HUD_MARGIN - HUD_BAR_HEIGHT
+# The 창귀 portrait / 착란 / HP block (hud.py) sits in the corner; the
+# resource rows below it.
+HUD_SPIRIT_BOTTOM = hud.PORTRAIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
 HUD_ACTION_BOTTOM = HUD_SPIRIT_BOTTOM - HUD_ROW_GAP - HUD_BAR_HEIGHT
 HUD_COOLDOWN_LEFT = HUD_MARGIN
 HUD_GUN_MODE_LEFT = HUD_COOLDOWN_LEFT + JEOL_COOLDOWN_UI_WIDTH + 12
@@ -58,10 +64,6 @@ KANG_UI_WIDTH = 100
 KANG_UI_HEIGHT = 12
 KANG_UI_LEFT = HUD_MARGIN
 KANG_UI_BOTTOM = HUD_ACTION_BOTTOM - HUD_ROW_GAP - KANG_UI_HEIGHT
-HEALTH_UI_WIDTH = 120
-HEALTH_UI_HEIGHT = 12
-HEALTH_UI_LEFT = HUD_MARGIN
-HEALTH_UI_BOTTOM = KANG_UI_BOTTOM - HUD_ROW_GAP - HEALTH_UI_HEIGHT
 # Walking into the right end of the last sewer room starts the boss fight.
 BOSS_GATE_MARGIN = 80
 BOSS_TRANSITION_DURATION = 1.0
@@ -125,23 +127,22 @@ class GameWorld:
                 map_structure.TRAINING_TARGET_START_Y,
             )
         ]
-        self.enemies = [
-            Enemy(
-                map_structure.MELEE_ENEMY_START_X,
-                map_structure.MELEE_ENEMY_START_Y,
-                ENEMY_MELEE,
-            ),
-            Enemy(
-                map_structure.RANGED_ENEMY_START_X,
-                map_structure.RANGED_ENEMY_START_Y,
-                ENEMY_RANGED,
-            ),
-        ]
+        self.enemies = []
         self.projectiles = []
         self.enemy_projectiles = []
         self.spirit_mark = None
         self.battle = None
         self.transition_time = None
+        self.spawn_enemy(
+            ENEMY_MELEE,
+            map_structure.MELEE_ENEMY_START_X,
+            map_structure.MELEE_ENEMY_START_Y,
+        )
+        self.spawn_enemy(
+            ENEMY_RANGED,
+            map_structure.RANGED_ENEMY_START_X,
+            map_structure.RANGED_ENEMY_START_Y,
+        )
         self.camera_x = 0
         self.camera_y = 0
         self._update_camera(self.player)
@@ -154,10 +155,13 @@ class GameWorld:
 
     def handle_event(self, event):
         player = self._get_player()
-        add_target = (
+        is_new_key_press = (
             event.type == SDL_KEYDOWN
-            and event.key == SDLK_1
             and event.key not in player.pressed_keys
+        )
+        add_target = is_new_key_press and event.key == SDLK_1
+        spawn_type = (
+            SPAWN_ENEMY_KEYS.get(event.key) if is_new_key_press else None
         )
         requested_attack = player.handle_event(
             event,
@@ -176,6 +180,8 @@ class GameWorld:
             player.activate_kang()
         elif add_target:
             self._add_training_target(player.aim_x, player.aim_y)
+        elif spawn_type is not None:
+            self.spawn_enemy(spawn_type, player.aim_x, player.aim_y)
         self._update_camera(player)
 
     def update(self, delta_time):
@@ -358,28 +364,7 @@ class GameWorld:
                 *mode_color,
                 filled=True,
             )
-        draw_rectangle(
-            HEALTH_UI_LEFT,
-            HEALTH_UI_BOTTOM,
-            HEALTH_UI_LEFT + HEALTH_UI_WIDTH,
-            HEALTH_UI_BOTTOM + HEALTH_UI_HEIGHT,
-            64,
-            69,
-            76,
-            filled=True,
-        )
-        health_fill_width = HEALTH_UI_WIDTH * player.health / PLAYER_MAX_HEALTH
-        if health_fill_width > 0:
-            draw_rectangle(
-                HEALTH_UI_LEFT,
-                HEALTH_UI_BOTTOM,
-                HEALTH_UI_LEFT + health_fill_width,
-                HEALTH_UI_BOTTOM + HEALTH_UI_HEIGHT,
-                220,
-                76,
-                82,
-                filled=True,
-            )
+        hud.draw_player_status(player)
         if self.transition_time is not None:
             half = BOSS_TRANSITION_DURATION / 2
             progress = (
@@ -545,6 +530,39 @@ class GameWorld:
             if segment_intersects_rectangle(start, end, expanded_bounds):
                 if self._damage_enemy(player, enemy):
                     player.jeol_cooldown_remaining = 0.0
+
+    def spawn_enemy(self, enemy_type, x, y):
+        """Put an enemy on the highest platform at or below (x, y).
+
+        Returns the enemy, or None when there is no platform under x.
+        """
+        platform = self._platform_below(x, y)
+        if platform is None:
+            return None
+        left, right, surface_y = platform
+        walk_left = min(left + ENEMY_WIDTH / 2, (left + right) / 2)
+        walk_right = max(right - ENEMY_WIDTH / 2, (left + right) / 2)
+        enemy = Enemy(min(max(x, walk_left), walk_right), surface_y, enemy_type)
+        enemy.walk_range = (walk_left, walk_right)
+        if self.battle is not None:
+            self.battle.extra_enemies.append(enemy)
+            self.enemies = self.battle.enemies
+        else:
+            self.enemies.append(enemy)
+        return enemy
+
+    def _platform_below(self, x, y):
+        covering = [
+            platform
+            for platform in self.map_platforms
+            if platform[0] <= x <= platform[1]
+        ]
+        below = [platform for platform in covering if platform[2] <= y]
+        if below:
+            return max(below, key=lambda platform: platform[2])
+        if covering:
+            return min(covering, key=lambda platform: platform[2])
+        return None
 
     def _add_training_target(self, mouse_x, mouse_y):
         self.targets.append(

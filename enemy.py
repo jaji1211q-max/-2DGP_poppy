@@ -146,6 +146,9 @@ class Enemy:
         self.stun_time_remaining = 0.0
         self.has_hit_player = False
         self.animation_time = 0.0
+        # (left, right) of the platform the enemy stands on, so walking
+        # enemies stop at the edge instead of stepping into the air.
+        self.walk_range = None
 
     @property
     def bounds(self):
@@ -273,6 +276,9 @@ class Enemy:
                 max(self.x, ENEMY_WIDTH / 2),
                 world_width - ENEMY_WIDTH / 2,
             )
+            if self.walk_range is not None:
+                walk_left, walk_right = self.walk_range
+                self.x = min(max(self.x, walk_left), walk_right)
             distance_x = abs(player_x - self.x)
 
         can_attack = (
@@ -335,18 +341,6 @@ class Enemy:
             flip_x=self.facing_direction < 0,
             pivot_x=100,
         )
-        if self.is_telegraphing:
-            draw_rectangle(
-                self.x - camera_x - 32,
-                bottom,
-                self.x - camera_x + 32,
-                bottom + 82,
-                232,
-                63,
-                67,
-                a=100,
-                filled=True,
-            )
         if self.attack_active_time_remaining > 0 and self.attack_bounds:
             (
                 attack_left,

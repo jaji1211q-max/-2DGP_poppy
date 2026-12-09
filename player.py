@@ -1,4 +1,5 @@
-from math import hypot, sqrt
+from math import cos, hypot, pi, sin, sqrt
+import random
 
 from pico2d import (
     SDL_BUTTON_LEFT,
@@ -34,6 +35,16 @@ FLOOR_HEIGHT = 80
 SPIRIT_MAX = 5
 SPIRIT_START = 3
 SPIRIT_COST = 1
+# 착란: carrying too much 창귀 fills the madness gauge. Above
+# MADNESS_SAFE_SPIRIT each extra 창귀 adds MADNESS_RISE_PER_SPIRIT per
+# second; at or below it the gauge drains. A full gauge deals instant damage
+# and stuns the player, then empties.
+MADNESS_MAX = 100.0
+MADNESS_SAFE_SPIRIT = 3
+MADNESS_RISE_PER_SPIRIT = 12.0
+MADNESS_DECAY_PER_SECOND = 15.0
+MADNESS_DAMAGE = 15
+MADNESS_STUN_DURATION = 1.0
 JUMP_HEIGHT = PLAYER_HEIGHT * 3
 GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
@@ -42,7 +53,12 @@ SWORD_ATTACK_HEIGHT = 100
 SWORD_AIR_ATTACK_RADIUS = 173
 SWORD_FINISHER_WIDTH = 165
 SWORD_FINISHER_HEIGHT = 260
-SWORD_ATTACK_DURATION = 0.14 / ANIMATION_SPEED_MULTIPLIER
+BASIC_ATTACK_SPEED_MULTIPLIER = 0.7
+SWORD_ATTACK_DURATION = (
+    0.14
+    / ANIMATION_SPEED_MULTIPLIER
+    / BASIC_ATTACK_SPEED_MULTIPLIER
+)
 SWORD_COMBO_WINDOW = 0.65
 GROUND_ATTACK_SPRITE_FRAMES = ((0, 4), (5, 9), (10, 15))
 PLAYER_SPRITE_WIDTH = 96
@@ -56,6 +72,22 @@ JUMP_SPRITE_FRAME_COUNT = 14
 JEOL_DASH_DISTANCE = 360
 JEOL_COOLDOWN_DURATION = 1.0
 JEOL_TRAIL_DURATION = 0.14
+# Visual-only dash effect (afterimages, streak, speed lines, arrival burst).
+JEOL_EFFECT_DURATION = 0.32
+JEOL_AFTERIMAGE_COUNT = 5
+JEOL_AFTERIMAGE_TINT = (120, 205, 255)
+JEOL_SPEED_LINE_COUNT = 12
+JEOL_SPEED_LINE_SPREAD = 38
+JEOL_BURST_LINE_COUNT = 8
+JEOL_BURST_RADIUS = 46
+JEOL_STREAK_COLORS = (
+    (255, 255, 255),
+    (205, 240, 255),
+    (205, 240, 255),
+    (110, 190, 255),
+    (110, 190, 255),
+)
+JEOL_STREAK_OFFSETS = (0, -1, 1, -2, 2)
 KANG_DURATION = 8.0
 KANG_DAMAGE_MULTIPLIER = 1.2
 KANG_DOT_DURATION = 3.0
@@ -105,12 +137,15 @@ class Player:
         self.jeol_mark_hit = False
         self.jeol_attack_segment = None
         self.jeol_trail_time_remaining = 0.0
+        self.jeol_effect = None
         self.kang_time_remaining = 0.0
         self.ammo = GUN_MAGAZINE_SIZE
         self.is_reloading = False
         self.reload_time_remaining = 0.0
         self.health = PLAYER_MAX_HEALTH
         self.invulnerability_time_remaining = 0.0
+        self.madness = 0.0
+        self.stun_time_remaining = 0.0
         self.animation_time = 0.0
 
     @property
@@ -132,7 +167,36 @@ class Player:
         self.invulnerability_time_remaining = PLAYER_INVULNERABILITY_DURATION
         return True
 
+    @property
+    def is_stunned(self):
+        return self.stun_time_remaining > 0
+
+    def _update_madness(self, delta_time):
+        excess_spirit = self.spirit - MADNESS_SAFE_SPIRIT
+        if excess_spirit > 0:
+            self.madness += excess_spirit * MADNESS_RISE_PER_SPIRIT * delta_time
+        else:
+            self.madness -= MADNESS_DECAY_PER_SECOND * delta_time
+        self.madness = min(max(self.madness, 0.0), MADNESS_MAX)
+        if self.madness >= MADNESS_MAX and self.health > 0:
+            self.trigger_madness()
+
+    def trigger_madness(self):
+        """착란 상태: instant damage (ignores i-frames) plus a stun."""
+        self.madness = 0.0
+        self.health = max(0, self.health - MADNESS_DAMAGE)
+        self.stun_time_remaining = MADNESS_STUN_DURATION
+
     def handle_event(self, event, camera_x=0, camera_y=0):
+        if self.is_stunned:
+            # Keep key state in sync, but ignore every action while stunned.
+            if event.type == SDL_KEYDOWN:
+                self.pressed_keys.add(event.key)
+            elif event.type == SDL_KEYUP:
+                self.pressed_keys.discard(event.key)
+            elif event.type == SDL_MOUSEMOTION:
+                self._set_aim(event.x, event.y, camera_x, camera_y)
+            return None
         if event.type == SDL_KEYDOWN:
             was_pressed = event.key in self.pressed_keys
             self.pressed_keys.add(event.key)
@@ -278,6 +342,7 @@ class Player:
         self.y = end_y - PLAYER_HEIGHT / 2
         self.jeol_attack_segment = (start, end)
         self.jeol_trail_time_remaining = JEOL_TRAIL_DURATION
+        self._start_jeol_effect(start, end)
         if self.jeol_mark_hit:
             self.jeol_cooldown_remaining = 0.0
         else:
@@ -290,6 +355,114 @@ class Player:
         else:
             self.jump_count = max(1, self.jump_count)
         return self.jeol_attack_segment
+
+    def _start_jeol_effect(self, start, end):
+        length = hypot(end[0] - start[0], end[1] - start[1])
+        if length == 0:
+            self.jeol_effect = None
+            return
+        # Afterimages face the dash; the player's own facing is unchanged.
+        if end[0] != start[0]:
+            flip = end[0] < start[0]
+        else:
+            flip = self.facing_direction < 0
+        rng = random.Random()
+        self.jeol_effect = {
+            "start": start,
+            "end": end,
+            "time": 0.0,
+            "flip": flip,
+            # (position along the path, sideways offset, length) per line
+            "speed_lines": [
+                (
+                    rng.uniform(0.0, 0.95),
+                    rng.uniform(
+                        -JEOL_SPEED_LINE_SPREAD,
+                        JEOL_SPEED_LINE_SPREAD,
+                    ),
+                    rng.uniform(0.25, 0.6) * length,
+                )
+                for _ in range(JEOL_SPEED_LINE_COUNT)
+            ],
+        }
+
+    def _draw_jeol_effect(self, camera_x, camera_y):
+        effect = self.jeol_effect
+        (start_x, start_y), (end_x, end_y) = effect["start"], effect["end"]
+        delta_x = end_x - start_x
+        delta_y = end_y - start_y
+        length = hypot(delta_x, delta_y)
+        unit_x = delta_x / length
+        unit_y = delta_y / length
+        normal_x = -unit_y
+        normal_y = unit_x
+        progress = min(effect["time"] / JEOL_EFFECT_DURATION, 1.0)
+        fade = 1.0 - progress
+        # Ease-out: the tail races to catch up with the player.
+        tail = 1.0 - (1.0 - progress) ** 3
+
+        def point(fraction, offset=0.0):
+            return (
+                start_x + delta_x * fraction + normal_x * offset - camera_x,
+                start_y + delta_y * fraction + normal_y * offset - camera_y,
+            )
+
+        for index in range(JEOL_AFTERIMAGE_COUNT):
+            fraction = index / JEOL_AFTERIMAGE_COUNT
+            if fraction < tail:
+                continue
+            image_x, image_y = point(fraction)
+            strength = 0.15 + 0.5 * (index + 1) / JEOL_AFTERIMAGE_COUNT
+            draw_sprite(
+                "run.png",
+                (index * 2) % 8,
+                8,
+                112,
+                164,
+                16,
+                20,
+                image_x,
+                image_y - PLAYER_HEIGHT / 2,
+                PLAYER_SPRITE_WIDTH,
+                PLAYER_SPRITE_HEIGHT,
+                flip_x=effect["flip"],
+                pivot_x=56,
+                opacity=strength * fade,
+                tint=JEOL_AFTERIMAGE_TINT,
+            )
+
+        for along, offset, line_length in effect["speed_lines"]:
+            line_start = max(along, tail)
+            line_end = min(1.0, along + line_length / length)
+            if line_start >= line_end:
+                continue
+            draw_line(
+                *point(line_start, offset),
+                *point(line_end, offset),
+                150,
+                215,
+                255,
+            )
+
+        if tail < 1.0:
+            for offset, color in zip(JEOL_STREAK_OFFSETS, JEOL_STREAK_COLORS):
+                draw_line(*point(tail, offset), *point(1.0, offset), *color)
+
+        if progress < 0.45:
+            burst = progress / 0.45
+            for index in range(JEOL_BURST_LINE_COUNT):
+                angle = 2 * pi * index / JEOL_BURST_LINE_COUNT
+                inner = JEOL_BURST_RADIUS * burst * 0.5
+                outer = JEOL_BURST_RADIUS * (0.4 + burst)
+                draw_line(
+                    end_x + cos(angle) * inner - camera_x,
+                    end_y + sin(angle) * inner - camera_y,
+                    end_x + cos(angle) * outer - camera_x,
+                    end_y + sin(angle) * outer - camera_y,
+                    225,
+                    245,
+                    255,
+                )
 
     def start_sword_attack(self):
         if self.weapon != WEAPON_SWORD:
@@ -389,8 +562,11 @@ class Player:
             raise ValueError("delta_time must not be negative")
 
         self._update_combat_timers(delta_time)
+        self._update_madness(delta_time)
         self.animation_time += delta_time * ANIMATION_SPEED_MULTIPLIER
-        horizontal_direction = self._get_horizontal_direction()
+        horizontal_direction = (
+            0 if self.is_stunned else self._get_horizontal_direction()
+        )
         if horizontal_direction:
             self.facing_direction = horizontal_direction
         previous_x = self.x
@@ -518,6 +694,8 @@ class Player:
         self.air_attack_used = False
 
     def draw(self, camera_x=0, camera_y=0):
+        if self.jeol_effect is not None:
+            self._draw_jeol_effect(camera_x, camera_y)
         screen_x = self.x - camera_x
         is_attacking = (
             self.weapon == WEAPON_SWORD
@@ -612,16 +790,6 @@ class Player:
                 pivot_x=42,
             )
 
-        if self.jeol_attack_segment is not None:
-            draw_line(
-                self.jeol_attack_segment[0][0] - camera_x,
-                self.jeol_attack_segment[0][1] - camera_y,
-                self.jeol_attack_segment[1][0] - camera_x,
-                self.jeol_attack_segment[1][1] - camera_y,
-                168,
-                222,
-                255,
-            )
 
     def set_camera_x(self, camera_x):
         self.camera_x = camera_x
@@ -677,8 +845,16 @@ class Player:
             0.0,
             self.invulnerability_time_remaining - delta_time,
         )
+        self.stun_time_remaining = max(
+            0.0,
+            self.stun_time_remaining - delta_time,
+        )
         if self.jeol_trail_time_remaining == 0:
             self.jeol_attack_segment = None
+        if self.jeol_effect is not None:
+            self.jeol_effect["time"] += delta_time
+            if self.jeol_effect["time"] >= JEOL_EFFECT_DURATION:
+                self.jeol_effect = None
         if self.sword_attack_time_remaining == 0:
             self.sword_attack_bounds = None
             self.sword_attack_circle = None

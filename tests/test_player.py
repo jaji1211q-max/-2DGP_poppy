@@ -26,7 +26,11 @@ from player import (
     GUN_MODE_POSSESSED,
     GUN_RELOAD_DURATION,
     JEOL_COOLDOWN_DURATION,
+    JEOL_AFTERIMAGE_COUNT,
     JEOL_DASH_DISTANCE,
+    JEOL_EFFECT_DURATION,
+    JEOL_SPEED_LINE_COUNT,
+    JEOL_TRAIL_DURATION,
     JUMP_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_MAX_HEALTH,
@@ -520,6 +524,15 @@ class PlayerMovementTests(unittest.TestCase):
 
         self.assertEqual(draw_sprite.call_args.args[:2], ("attack_1.png", 2))
 
+    def test_basic_attack_animation_is_30_percent_slower(self):
+        self.player.start_sword_attack()
+        self.player.update(0.14)
+
+        with patch("player.draw_sprite") as draw_sprite:
+            self.player.draw()
+
+        self.assertEqual(draw_sprite.call_args.args[:2], ("attack_1.png", 1))
+
     def test_draws_air_sword_attack_sprite(self):
         self.player.jump()
         self.player.start_sword_attack()
@@ -553,22 +566,51 @@ class PlayerMovementTests(unittest.TestCase):
 
         self.assertEqual(attack_frames, [0, 4, 5, 9, 10, 15])
 
-    def test_draws_jeol_path(self):
-        attack_segment = self.player.start_jeol()
+    def test_jeol_draws_fading_afterimages_and_speed_lines(self):
+        self.player.start_jeol()
 
         with (
-            patch("player.draw_sprite"),
+            patch("player.draw_sprite") as draw_sprite,
             patch("player.draw_line") as draw_line,
         ):
             self.player.draw()
 
-        draw_line.assert_called_once_with(
-            *attack_segment[0],
-            *attack_segment[1],
-            168,
-            222,
-            255,
-        )
+        afterimages = [
+            call for call in draw_sprite.call_args_list
+            if "tint" in call.kwargs
+        ]
+        self.assertEqual(len(afterimages), JEOL_AFTERIMAGE_COUNT)
+        opacities = [call.kwargs["opacity"] for call in afterimages]
+        self.assertEqual(opacities, sorted(opacities))
+        self.assertGreater(draw_line.call_count, JEOL_SPEED_LINE_COUNT)
+        # The player itself is still drawn last, on top of the effect.
+        self.assertNotIn("tint", draw_sprite.call_args.kwargs)
+
+    def test_jeol_effect_outlasts_the_hit_and_then_disappears(self):
+        self.player.start_jeol()
+        self.player.update(JEOL_TRAIL_DURATION + 0.01)
+        self.assertIsNone(self.player.jeol_attack_segment)
+        self.assertIsNotNone(self.player.jeol_effect)
+
+        self.player.update(JEOL_EFFECT_DURATION)
+        self.assertIsNone(self.player.jeol_effect)
+        with (
+            patch("player.draw_sprite") as draw_sprite,
+            patch("player.draw_line") as draw_line,
+        ):
+            self.player.draw()
+        draw_sprite.assert_called_once()
+        draw_line.assert_not_called()
+
+    def test_jeol_afterimages_face_the_dash_direction(self):
+        self.player.facing_direction = 1
+        self.player.aim_x = self.player.x - 300
+        self.player.aim_y = self.player.y + PLAYER_HEIGHT / 2
+
+        self.player.start_jeol()
+
+        self.assertEqual(self.player.facing_direction, 1)
+        self.assertTrue(self.player.jeol_effect["flip"])
 
 
 if __name__ == "__main__":

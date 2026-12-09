@@ -10,6 +10,8 @@ from pico2d import (
     SDL_MOUSEMOTION,
     SDL_MOUSEWHEEL,
     SDLK_1,
+    SDLK_2,
+    SDLK_3,
     SDLK_d,
     SDLK_e,
     SDLK_f,
@@ -181,10 +183,13 @@ class GameWorldTests(unittest.TestCase):
             patch("combat.draw_rectangle") as draw_combat,
             patch("enemy.draw_sprite"),
             patch("enemy.draw_rectangle"),
+            patch("hud.draw_rectangle"),
+            patch("hud.draw_circle"),
+            patch("hud.draw_line"),
         ):
             world.draw()
 
-        self.assertEqual(draw_floor.call_count, 16)
+        self.assertEqual(draw_floor.call_count, 14)
         cooldown_fills = [
             call.args
             for call in draw_floor.call_args_list
@@ -580,6 +585,9 @@ class GameWorldTests(unittest.TestCase):
             patch("combat.draw_rectangle"),
             patch("enemy.draw_sprite"),
             patch("enemy.draw_rectangle"),
+            patch("hud.draw_rectangle") as draw_status,
+            patch("hud.draw_circle") as draw_portrait,
+            patch("hud.draw_line"),
         ):
             world.draw()
 
@@ -591,6 +599,14 @@ class GameWorldTests(unittest.TestCase):
                 (0, 0, CANVAS_WIDTH, CANVAS_HEIGHT),
             )
         ]
+        hud_draws += [call.args for call in draw_status.call_args_list]
+        self.assertTrue(draw_status.called)
+        self.assertTrue(draw_portrait.called)
+        for x, y, radius, *_ in (
+            call.args for call in draw_portrait.call_args_list
+        ):
+            self.assertGreaterEqual(x - radius, 20)
+            self.assertLessEqual(y + radius, CANVAS_HEIGHT - 20)
         self.assertTrue(hud_draws)
         for left, bottom, right, top, *_ in hud_draws:
             self.assertGreaterEqual(left, 20)
@@ -888,6 +904,9 @@ class GameWorldTests(unittest.TestCase):
             patch("combat.draw_rectangle"),
             patch("enemy.draw_sprite"),
             patch("enemy.draw_rectangle"),
+            patch("hud.draw_rectangle"),
+            patch("hud.draw_circle"),
+            patch("hud.draw_line"),
         ):
             world.draw()
 
@@ -1043,6 +1062,89 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(target.health, TARGET_HEALTH - 1)
         self.assertEqual(world.projectiles, [])
         world.finalize()
+
+
+class EnemySpawnKeyTests(unittest.TestCase):
+    def make_world(self):
+        world = GameWorld()
+        world.initialize()
+        return world
+
+    def aim_at(self, world, x, y):
+        world.player.aim_x = x
+        world.player.aim_y = y
+
+    def test_key_2_spawns_melee_and_key_3_spawns_ranged_on_platform_below(
+        self,
+    ):
+        world = self.make_world()
+        left, right, surface_y = map_structure.SEWER_02_PLATFORMS[3]
+        middle = (left + right) / 2
+        count = len(world.enemies)
+
+        self.aim_at(world, middle, surface_y + 150)
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_2))
+        world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_2))
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_3))
+
+        self.assertEqual(len(world.enemies), count + 2)
+        melee, ranged = world.enemies[-2:]
+        self.assertEqual(melee.enemy_type, ENEMY_MELEE)
+        self.assertEqual(ranged.enemy_type, ENEMY_RANGED)
+        self.assertEqual(melee.y, surface_y)
+        self.assertEqual(melee.x, middle)
+        world.finalize()
+
+    def test_holding_the_spawn_key_spawns_only_once(self):
+        world = self.make_world()
+        count = len(world.enemies)
+        keydown = SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_2)
+
+        world.handle_event(keydown)
+        world.handle_event(keydown)
+
+        self.assertEqual(len(world.enemies), count + 1)
+        world.finalize()
+
+    def test_spawned_melee_enemy_stops_at_its_platform_edge(self):
+        world = self.make_world()
+        left, right, surface_y = map_structure.SEWER_02_PLATFORMS[3]
+        enemy = world.spawn_enemy(ENEMY_MELEE, right - 5, surface_y + 10)
+        player_bounds = (right + 500, surface_y, right + 540, surface_y + 90)
+
+        for _ in range(300):
+            enemy.update(1 / 60, right + 500, player_bounds, 100000)
+
+        self.assertLessEqual(enemy.x, right)
+        self.assertEqual(enemy.y, surface_y)
+        world.finalize()
+
+    def test_spawn_keys_also_work_in_the_boss_arena(self):
+        world = self.make_world()
+        world.start_boss_battle()
+        self.aim_at(world, 300, 400)
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_3))
+        world.update(1 / 60)
+
+        self.assertTrue(
+            any(
+                getattr(enemy, "enemy_type", None) == ENEMY_RANGED
+                for enemy in world.enemies
+            )
+        )
+        world.finalize()
+
+    def test_enemy_windup_does_not_draw_a_red_box(self):
+        enemy = Enemy(300, 100, ENEMY_MELEE)
+        enemy.attack_windup_remaining = 0.2
+        with patch("enemy.draw_sprite"), patch(
+            "enemy.draw_rectangle"
+        ) as draw_rectangle:
+            enemy.draw(0, 0)
+
+        for call in draw_rectangle.call_args_list:
+            self.assertNotEqual(call.args[4:7], (232, 63, 67))
 
 
 if __name__ == "__main__":

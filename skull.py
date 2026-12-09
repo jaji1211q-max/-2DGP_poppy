@@ -41,10 +41,10 @@ ARENA_PLATFORMS = tuple(
         ARENA_BOTTOM + (ARENA_IMAGE_HEIGHT - surface_y) * ARENA_SCALE,
     )
     for left, right, surface_y in (
-        (44, 159, 96),
-        (121, 320, 125),
-        (535, 630, 113),
-        (0, 630, 175),
+        (57, 150, 94),
+        (122, 312, 131),
+        (529, 612, 117),
+        (0, 630, 177),
     )
 )
 ARENA_FLOOR_Y = ARENA_PLATFORMS[-1][2]
@@ -970,6 +970,8 @@ class SkullBattle:
         self.floors = []
         self.fogs = []
         self.effects = []
+        # Ordinary enemies dropped into the arena with the debug spawn keys.
+        self.extra_enemies = []
         self.is_cleared = False
 
     @property
@@ -978,6 +980,8 @@ class SkullBattle:
         entities = [self.boss] if self.boss.is_alive else []
         entities.extend(b for b in self.bombers if b.is_alive)
         entities.extend(d for d in self.drones if d.is_alive)
+        self.extra_enemies = [e for e in self.extra_enemies if e.is_alive]
+        entities.extend(self.extra_enemies)
         return entities
 
     def update(self, delta_time, player, damage_enemy):
