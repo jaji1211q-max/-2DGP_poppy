@@ -18,7 +18,14 @@ from pico2d import (
 )
 
 from combat import TrainingTarget, rectangles_overlap
+from sprites import CHARACTER_SCALE, WORLD_ZOOM
 from player import (
+    ATTACK_SPRITE_HEIGHT,
+    ATTACK_SPRITE_WIDTH,
+    IDLE_SPRITE_HEIGHT,
+    IDLE_SPRITE_WIDTH,
+    PLAYER_SPRITE_HEIGHT,
+    PLAYER_SPRITE_WIDTH,
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
     GUN_MAGAZINE_SIZE,
@@ -60,9 +67,9 @@ class PlayerMovementTests(unittest.TestCase):
     def send_key(self, event_type, key):
         self.player.handle_event(SimpleNamespace(type=event_type, key=key))
 
-    def test_player_size_is_half_of_the_original_rectangle(self):
-        self.assertEqual(PLAYER_WIDTH, 20)
-        self.assertEqual(PLAYER_HEIGHT, 45)
+    def test_player_size_follows_the_character_scale(self):
+        self.assertAlmostEqual(PLAYER_WIDTH, 20 * CHARACTER_SCALE)
+        self.assertAlmostEqual(PLAYER_HEIGHT, 45 * CHARACTER_SCALE)
 
     def test_player_takes_damage_once_until_invulnerability_expires(self):
         self.assertEqual(self.player.health, PLAYER_MAX_HEALTH)
@@ -190,7 +197,9 @@ class PlayerMovementTests(unittest.TestCase):
             JUMP_HEIGHT,
             delta=1.0,
         )
-        self.assertEqual(JUMP_HEIGHT, PLAYER_HEIGHT * 3)
+        # Jumps are measured in map units, independent of the character
+        # size, so shrinking the character keeps every ledge reachable.
+        self.assertEqual(JUMP_HEIGHT, 135)
 
     def test_space_key_triggers_jump_only_on_key_down(self):
         self.send_key(SDL_KEYDOWN, SDLK_SPACE)
@@ -461,7 +470,8 @@ class PlayerMovementTests(unittest.TestCase):
         self.assertEqual(self.player.handle_event(event), WEAPON_SWORD)
         self.player.switch_weapon()
         self.assertEqual(self.player.handle_event(event), WEAPON_GUN)
-        self.assertEqual(self.player.aim_y, 600)
+        # Screen y 300 is 600 px above the bottom; the world is zoomed in.
+        self.assertAlmostEqual(self.player.aim_y, 600 / WORLD_ZOOM)
 
     def test_rejects_negative_delta_time(self):
         with self.assertRaisesRegex(ValueError, "must not be negative"):
@@ -475,7 +485,10 @@ class PlayerMovementTests(unittest.TestCase):
         arguments = draw_sprite.call_args.args
         self.assertEqual(arguments[:2], ("idle.png", 0))
         self.assertEqual(arguments[2:7], (8, 84, 170, 16, 20))
-        self.assertEqual(arguments[9:11], (88, 117))
+        self.assertEqual(
+            arguments[9:11],
+            (IDLE_SPRITE_WIDTH, IDLE_SPRITE_HEIGHT),
+        )
 
     def test_idle_animation_advances_at_half_speed(self):
         self.player.update(0.1)
@@ -501,7 +514,10 @@ class PlayerMovementTests(unittest.TestCase):
             arguments = draw_sprite.call_args.args
         self.assertEqual(arguments[:2], ("run.png", 1))
         self.assertEqual(arguments[2:7], (8, 112, 164, 16, 20))
-        self.assertEqual(arguments[9:11], (96, 120))
+        self.assertEqual(
+            arguments[9:11],
+            (PLAYER_SPRITE_WIDTH, PLAYER_SPRITE_HEIGHT),
+        )
 
     def test_draws_jump_sprite_while_airborne(self):
         self.player.jump()
@@ -513,7 +529,10 @@ class PlayerMovementTests(unittest.TestCase):
         arguments = draw_sprite.call_args.args
         self.assertEqual(arguments[:2], ("jump.png", 1))
         self.assertEqual(arguments[2:7], (8, 105, 202, 16, 20))
-        self.assertEqual(arguments[9:11], (96, 120))
+        self.assertEqual(
+            arguments[9:11],
+            (PLAYER_SPRITE_WIDTH, PLAYER_SPRITE_HEIGHT),
+        )
 
     def test_attack_animation_advances_at_half_speed(self):
         self.player.start_sword_attack()
@@ -548,7 +567,10 @@ class PlayerMovementTests(unittest.TestCase):
             draw_sprite.call_args.args[2:7],
             (8, 427, 383, 16, 30),
         )
-        self.assertEqual(draw_sprite.call_args.args[9:11], (358, 276))
+        self.assertEqual(
+            draw_sprite.call_args.args[9:11],
+            (ATTACK_SPRITE_WIDTH, ATTACK_SPRITE_HEIGHT),
+        )
 
     def test_ground_combo_uses_two_horizontal_and_one_vertical_sprite_ranges(self):
         attack_frames = []

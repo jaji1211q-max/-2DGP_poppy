@@ -62,7 +62,7 @@ MIN_FIT_SIZE = 7
 
 
 def draw_text(text, x, y, size, color=(255, 255, 255), align=ALIGN_LEFT,
-              bold=False, max_width=None):
+              bold=False, max_width=None, opacity=1.0):
     """Draw ``text`` with its vertical centre at ``y``.
 
     With ``max_width`` the font shrinks (down to MIN_FIT_SIZE) to fit.
@@ -86,7 +86,11 @@ def draw_text(text, x, y, size, color=(255, 255, 255), align=ALIGN_LEFT,
         x -= image.w / 2
     elif align == ALIGN_RIGHT:
         x -= image.w
+    if opacity < 1.0:
+        image.opacify(max(opacity, 0.0))
     image.draw(round(x + image.w / 2), round(y))
+    if opacity < 1.0:
+        image.opacify(1.0)
 
 
 def _text_image(font, text, size, bold, color):

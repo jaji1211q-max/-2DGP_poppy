@@ -18,6 +18,7 @@ from player import (
     SPIRIT_MAX,
     WEAPON_GUN,
     WEAPON_SWORD,
+    Player,
 )
 
 SAVE_PATH = Path(__file__).resolve().parent / "savegame.json"
@@ -114,7 +115,13 @@ def apply_save(world, data):
         world.start_boss_battle()
     player = world.player
     saved = data["player"]
-    if data["stage"] == STAGE_SEWER:
+    # A position outside every room (e.g. saved while stuck in the
+    # background) falls back to the stage start.
+    if data["stage"] == STAGE_SEWER and Player._is_inside_map(
+        saved["x"],
+        saved["y"],
+        world.map_regions,
+    ):
         player.x = saved["x"]
         player.y = saved["y"]
         player.ground_y = saved["y"]

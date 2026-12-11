@@ -4,6 +4,7 @@ from combat import rectangles_overlap
 from pico2d import draw_rectangle
 from sprites import (
     ANIMATION_SPEED_MULTIPLIER,
+    CHARACTER_SCALE,
     HIT_FLASH_DURATION,
     draw_sprite,
     draw_sprite_region,
@@ -12,11 +13,13 @@ from sprites import (
 
 ENEMY_RANGED = "ranged"
 ENEMY_MELEE = "melee"
-ENEMY_WIDTH = 36
-ENEMY_HEIGHT = 50
+ENEMY_WIDTH = 36 * CHARACTER_SCALE
+ENEMY_HEIGHT = 50 * CHARACTER_SCALE
 ENEMY_HEALTH = 3
+ENEMY_SPRITE_WIDTH = 265 * CHARACTER_SCALE
+ENEMY_SPRITE_HEIGHT = 99 * CHARACTER_SCALE
 ENEMY_MOVE_SPEED = 150.0
-ENEMY_ATTACK_RANGE = 58
+ENEMY_ATTACK_RANGE = 58 * CHARACTER_SCALE
 ENEMY_WINDUP_DURATION = 0.65
 ENEMY_MELEE_COOLDOWN = 1.1
 ENEMY_RANGED_COOLDOWN = 1.8
@@ -24,7 +27,7 @@ ENEMY_MELEE_DAMAGE = 15
 ENEMY_MISSILE_DAMAGE = 10
 ENEMY_STUN_DURATION = 1.2
 ENEMY_MISSILE_SPEED = 300.0
-ENEMY_MISSILE_SIZE = 12
+ENEMY_MISSILE_SIZE = 12 * CHARACTER_SCALE
 # missile.png frames are not on an even grid: each (left, right) is the real
 # horizontal extent of one flying frame in the top row, nose on the right.
 # Slicing at fixed 310px steps pulled the next frame's flame in front of the
@@ -43,7 +46,7 @@ ENEMY_MISSILE_SOURCE_TOP = 186
 ENEMY_MISSILE_SOURCE_HEIGHT = 64
 # Source pixels behind the nose that sit on the missile's hit position.
 ENEMY_MISSILE_NOSE_OFFSET = 30
-ENEMY_MISSILE_DRAW_SCALE = 120 / 310
+ENEMY_MISSILE_DRAW_SCALE = 120 / 310 * CHARACTER_SCALE
 
 
 class EnemyMissile:
@@ -342,8 +345,8 @@ class Enemy:
             25,
             self.x - camera_x,
             bottom,
-            265,
-            99,
+            ENEMY_SPRITE_WIDTH,
+            ENEMY_SPRITE_HEIGHT,
             flip_x=self.facing_direction < 0,
             pivot_x=100,
             flash=self.hit_flash_time / HIT_FLASH_DURATION,

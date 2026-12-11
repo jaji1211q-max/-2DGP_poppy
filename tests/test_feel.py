@@ -3,7 +3,10 @@
 import unittest
 from types import SimpleNamespace
 
-from pico2d import SDL_KEYDOWN, SDLK_d
+from pico2d import SDL_KEYDOWN, SDL_MOUSEMOTION, SDLK_d
+
+import map_structure
+import skull
 
 import hud
 from enemy import ENEMY_MELEE
@@ -16,8 +19,15 @@ from gameworld import (
     FEEDBACK_PLAYER_HURT,
     GameWorld,
 )
+from sprites import WORLD_ZOOM
 from player import (
+    CANVAS_HEIGHT,
     CANVAS_WIDTH,
+    FLOOR_HEIGHT,
+    IDLE_SPRITE_HEIGHT,
+    PLAYER_SPRITE_HEIGHT,
+    VIEW_HEIGHT,
+    VIEW_WIDTH,
     JUMP_ANIMATION_DURATION,
     MADNESS_MAX,
     PLAYER_INVULNERABILITY_DURATION,
@@ -36,40 +46,81 @@ def started_world():
     return world
 
 
+def world_in_corridor(x=1300):
+    """Player in the long corridor room, far from its left/right walls."""
+    world = started_world()
+    player = world.player
+    player.x = x
+    player.y = player.ground_y = FLOOR_HEIGHT
+    player.is_grounded = True
+    world.refresh_camera()
+    return world
+
+
+def world_in_tall_room(y=500):
+    """Player in the tall start room, far from its floor and ceiling."""
+    world = started_world()
+    player = world.player
+    player.x = 300
+    player.y = player.ground_y = y
+    player.is_grounded = True
+    world.refresh_camera()
+    return world
+
+
 class CameraTest(unittest.TestCase):
     def test_camera_eases_instead_of_snapping(self):
-        world = started_world()
+        world = world_in_corridor()
         player = world.player
         start_camera_x = world.camera_x
         player.x += 400
 
-        world.update(1 / 60)
+        world._update_camera(player, 1 / 60)
         first_step = world.camera_x - start_camera_x
         self.assertGreater(first_step, 0)
         self.assertLess(first_step, 400 / 2)
 
         for _ in range(180):
-            world.update(1 / 60)
+            world._update_camera(player, 1 / 60)
         self.assertAlmostEqual(
             player.x - world.camera_x,
-            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
+            VIEW_WIDTH / 2 - CAMERA_LOOK_AHEAD,
             delta=1,
         )
 
     def test_look_ahead_swings_when_turning(self):
-        world = started_world()
+        world = world_in_corridor()
         world.player.facing_direction = -1
         for _ in range(240):
-            world.update(1 / 60)
+            world._update_camera(world.player, 1 / 60)
 
         self.assertAlmostEqual(
             world.player.x - world.camera_x,
-            CANVAS_WIDTH / 2 + CAMERA_LOOK_AHEAD,
+            VIEW_WIDTH / 2 + CAMERA_LOOK_AHEAD,
             delta=1,
         )
 
-    def test_small_jumps_do_not_move_the_camera_vertically(self):
+    def test_view_never_leaves_the_room(self):
+        # The last corridor is shorter than the view and ends in a wall.
+        left, right, bottom, top = map_structure.SEWER_03_REGIONS[2]
         world = started_world()
+        player = world.player
+        player.x = right - 30
+        player.y = player.ground_y = map_structure.SEWER_03_PLATFORMS[-1][2]
+        player.is_grounded = True
+
+        for _ in range(240):
+            world._update_camera(player, 1 / 60)
+
+        self.assertAlmostEqual(world.camera_x, right - VIEW_WIDTH, places=3)
+        self.assertAlmostEqual(
+            world.camera_y,
+            (bottom + top) / 2 - VIEW_HEIGHT / 2,
+            places=3,
+        )
+
+    def test_small_jumps_do_not_move_the_camera_vertically(self):
+        world = world_in_tall_room()
         player = world.player
         resting_camera_y = world.camera_y
         player.y += CAMERA_AIR_MARGIN - 10
@@ -80,7 +131,7 @@ class CameraTest(unittest.TestCase):
         self.assertEqual(world.camera_y, resting_camera_y)
 
     def test_high_jumps_and_falls_are_followed(self):
-        world = started_world()
+        world = world_in_tall_room()
         player = world.player
         resting_camera_y = world.camera_y
         player.is_grounded = False
@@ -93,6 +144,48 @@ class CameraTest(unittest.TestCase):
         for _ in range(60):
             world._update_camera(player, 1 / 60)
         self.assertLess(world.camera_y, resting_camera_y)
+
+
+class ScaleTest(unittest.TestCase):
+    def test_characters_are_small_against_the_screen(self):
+        on_screen_height = PLAYER_SPRITE_HEIGHT * WORLD_ZOOM
+        self.assertLess(on_screen_height, CANVAS_HEIGHT * 0.2)
+
+    def test_boss_is_about_one_and_a_half_times_the_player(self):
+        player_height = IDLE_SPRITE_HEIGHT
+        boss_height = 291 * skull.BOSS_SCALE
+        self.assertAlmostEqual(boss_height / player_height, 1.5, delta=0.05)
+
+    def test_mouse_maps_to_world_through_the_zoom(self):
+        world = world_in_corridor()
+        world.player.handle_event(
+            SimpleNamespace(type=SDL_MOUSEMOTION, x=600, y=450),
+            world.camera_x,
+            world.camera_y,
+        )
+
+        self.assertAlmostEqual(
+            world.player.aim_x,
+            world.camera_x + VIEW_WIDTH / 2,
+        )
+        self.assertAlmostEqual(
+            world.player.aim_y,
+            world.camera_y + VIEW_HEIGHT / 2,
+        )
+
+    def test_hud_fades_when_the_player_is_behind_it(self):
+        player = Player()
+        left, bottom, right, top = hud.hud_bounds()
+        behind = (left + 10, bottom + 10, left + 40, bottom + 60)
+        for _ in range(60):
+            hud.update_hud(player, 1 / 60, behind)
+        self.assertAlmostEqual(hud.hud_opacity(), hud.HUD_HIDDEN_OPACITY,
+                               delta=0.01)
+
+        clear = (right + 50, top + 50, right + 80, top + 100)
+        for _ in range(60):
+            hud.update_hud(player, 1 / 60, clear)
+        self.assertAlmostEqual(hud.hud_opacity(), 1.0, delta=0.01)
 
 
 class HitFeelTest(unittest.TestCase):

@@ -3,42 +3,88 @@ from pathlib import Path
 from pico2d import load_image
 
 
+# The sewer stage is three hand-drawn images laid side by side:
+#   large_sewer_01  tall start shaft with a corridor opening on its right
+#   large_sewer_02  long horizontal corridor
+#   large_sewer_03  shaft dropping down into the last corridor (boss gate)
+# Everything below is measured in image pixels and converted to world
+# units with MAP_SCALE, exactly like the previous map: rectangular rooms are
+# the walls/ceilings (the player must stay inside their union) and ledges are
+# one-way platforms (left, right, surface_y).
 CANVAS_WIDTH = 1200
 FLOOR_HEIGHT = 80
-SEWER_01_WIDTH = 268
-MAP_SCALE = (CANVAS_WIDTH / 2) / SEWER_01_WIDTH
+MAP_SCALE = (CANVAS_WIDTH / 2) / 268
 
-SEWER_02_WIDTH = 1171 * MAP_SCALE
-SEWER_02_HEIGHT = 203 * MAP_SCALE
-# Top edge of the brick floor under the water in sewer_02.png.
-SEWER_02_FLOOR_SURFACE = 191
-SEWER_02_BOTTOM = FLOOR_HEIGHT - (203 - SEWER_02_FLOOR_SURFACE) * MAP_SCALE
-SEWER_02_TOP = SEWER_02_BOTTOM + SEWER_02_HEIGHT
+SEWER_01_IMAGE_WIDTH = 298
+SEWER_01_IMAGE_HEIGHT = 454
+SEWER_01_FLOOR_SURFACE = 443
+SEWER_02_IMAGE_WIDTH = 1152
+SEWER_02_IMAGE_HEIGHT = 247
+SEWER_02_FLOOR_SURFACE = 237
+SEWER_03_IMAGE_WIDTH = 680
+SEWER_03_IMAGE_HEIGHT = 470
+# Top of the wall under sewer_03's left opening: level with sewer_02's floor.
+SEWER_03_ENTRY_SURFACE = 236
 
-SEWER_01_HEIGHT = 411 * MAP_SCALE
-SEWER_01_BOTTOM = SEWER_02_TOP
-SEWER_01_TOP = SEWER_01_BOTTOM + SEWER_01_HEIGHT
 
-SEWER_03_VERTICAL_WIDTH = 203 * MAP_SCALE
-SEWER_03_VERTICAL_HEIGHT = 456 * MAP_SCALE
-SEWER_03_VERTICAL_X = SEWER_02_WIDTH
-SEWER_03_VERTICAL_TOP = SEWER_02_TOP
-SEWER_03_VERTICAL_BOTTOM = SEWER_03_VERTICAL_TOP - SEWER_03_VERTICAL_HEIGHT
+def _bottom_for(image_height, image_y, world_y):
+    """World y of an image's bottom edge so that ``image_y`` lands on
+    ``world_y``."""
+    return world_y - (image_height - image_y) * MAP_SCALE
 
-SEWER_03_HORIZONTAL_WIDTH = 630 * MAP_SCALE
-SEWER_03_HORIZONTAL_HEIGHT = 192 * MAP_SCALE
-SEWER_03_HORIZONTAL_X = SEWER_03_VERTICAL_X
-SEWER_03_HORIZONTAL_TOP = SEWER_03_VERTICAL_BOTTOM
-SEWER_03_HORIZONTAL_BOTTOM = (
-    SEWER_03_HORIZONTAL_TOP - SEWER_03_HORIZONTAL_HEIGHT
+
+# sewer_02's floor is the reference floor; 01 and 03 line up with it.
+SEWER_01_X = 0
+SEWER_01_BOTTOM = _bottom_for(
+    SEWER_01_IMAGE_HEIGHT, SEWER_01_FLOOR_SURFACE, FLOOR_HEIGHT
+)
+SEWER_02_X = SEWER_01_X + SEWER_01_IMAGE_WIDTH * MAP_SCALE
+SEWER_02_BOTTOM = _bottom_for(
+    SEWER_02_IMAGE_HEIGHT, SEWER_02_FLOOR_SURFACE, FLOOR_HEIGHT
+)
+SEWER_03_X = SEWER_02_X + SEWER_02_IMAGE_WIDTH * MAP_SCALE
+SEWER_03_BOTTOM = _bottom_for(
+    SEWER_03_IMAGE_HEIGHT, SEWER_03_ENTRY_SURFACE, FLOOR_HEIGHT
 )
 
-MAP_WIDTH = SEWER_03_HORIZONTAL_X + SEWER_03_HORIZONTAL_WIDTH
-MAP_BOTTOM = SEWER_03_HORIZONTAL_BOTTOM
-MAP_TOP = SEWER_01_TOP
+_SEGMENTS = (
+    # filename, world x, world bottom, image width, image height
+    (
+        "large_sewer_01.png",
+        SEWER_01_X,
+        SEWER_01_BOTTOM,
+        SEWER_01_IMAGE_WIDTH,
+        SEWER_01_IMAGE_HEIGHT,
+    ),
+    (
+        "large_sewer_02.png",
+        SEWER_02_X,
+        SEWER_02_BOTTOM,
+        SEWER_02_IMAGE_WIDTH,
+        SEWER_02_IMAGE_HEIGHT,
+    ),
+    (
+        "large_sewer_03.png",
+        SEWER_03_X,
+        SEWER_03_BOTTOM,
+        SEWER_03_IMAGE_WIDTH,
+        SEWER_03_IMAGE_HEIGHT,
+    ),
+)
 
-_ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
-_IMAGES = {}
+
+def _rooms(image_x, image_bottom, image_height, rooms):
+    """Image-pixel rooms (left, right, top_y, bottom_y) -> world
+    (left, right, bottom, top)."""
+    return tuple(
+        (
+            image_x + left * MAP_SCALE,
+            image_x + right * MAP_SCALE,
+            image_bottom + (image_height - bottom_y) * MAP_SCALE,
+            image_bottom + (image_height - top_y) * MAP_SCALE,
+        )
+        for left, right, top_y, bottom_y in rooms
+    )
 
 
 def _platforms(image_x, image_bottom, image_height, ledges):
@@ -52,116 +98,118 @@ def _platforms(image_x, image_bottom, image_height, ledges):
     )
 
 
-SEWER_01_PLATFORMS = _platforms(
-    0,
+SEWER_01_REGIONS = _rooms(
+    SEWER_01_X,
     SEWER_01_BOTTOM,
-    411,
+    SEWER_01_IMAGE_HEIGHT,
     (
-        (15, 139, 135),
-        (120, 251, 218),
-        (15, 146, 294),
-        (150, 251, 355),
+        (12, 182, 12, SEWER_01_FLOOR_SURFACE),  # start shaft
+        (182, 298, 181, SEWER_01_FLOOR_SURFACE),  # corridor to sewer_02
+    ),
+)
+SEWER_02_REGIONS = _rooms(
+    SEWER_02_X,
+    SEWER_02_BOTTOM,
+    SEWER_02_IMAGE_HEIGHT,
+    ((0, SEWER_02_IMAGE_WIDTH, 11, SEWER_02_FLOOR_SURFACE),),
+)
+SEWER_03_REGIONS = _rooms(
+    SEWER_03_X,
+    SEWER_03_BOTTOM,
+    SEWER_03_IMAGE_HEIGHT,
+    (
+        (0, 217, 10, SEWER_03_ENTRY_SURFACE),  # opening from sewer_02
+        (6, 217, 10, 459),  # drop shaft
+        (217, 669, 280, 459),  # last corridor
+    ),
+)
+
+SEWER_01_PLATFORMS = _platforms(
+    SEWER_01_X,
+    SEWER_01_BOTTOM,
+    SEWER_01_IMAGE_HEIGHT,
+    (
+        (12, 96, 95),
+        (106, 168, 152),
+        (12, 81, 206),
+        (117, 191, 280),
+        (58, 130, 397),
+        (181, 264, 397),
+        (12, 298, SEWER_01_FLOOR_SURFACE),
     ),
 )
 SEWER_02_PLATFORMS = _platforms(
-    0,
+    SEWER_02_X,
     SEWER_02_BOTTOM,
-    203,
+    SEWER_02_IMAGE_HEIGHT,
     (
-        (15, 109, 82),
-        (105, 211, 35),
-        (39, 135, 146),
-        (321, 489, 124),
-        (440, 552, 159),
-        (568, 658, 110),
-        (635, 760, 148),
-        (722, 861, 74),
-        (941, 1010, 110),
-        (1085, 1157, 97),
-        (0, 1171, SEWER_02_FLOOR_SURFACE),
+        (42, 110, 163),
+        (474, 547, 222),
+        (536, 604, 153),
+        (704, 773, 102),
+        (905, 980, 181),
+        (975, 1043, 117),
+        (1057, 1149, 200),
+        (0, SEWER_02_IMAGE_WIDTH, SEWER_02_FLOOR_SURFACE),
     ),
 )
-SEWER_03_VERTICAL_PLATFORMS = _platforms(
-    SEWER_03_VERTICAL_X,
-    SEWER_03_VERTICAL_BOTTOM,
-    456,
+SEWER_03_PLATFORMS = _platforms(
+    SEWER_03_X,
+    SEWER_03_BOTTOM,
+    SEWER_03_IMAGE_HEIGHT,
     (
-        (0, 47, 110),
-        (119, 190, 97),
-        (96, 190, 188),
-        (18, 91, 259),
-        (57, 150, 363),
-        (122, 203, 400),
-    ),
-)
-SEWER_03_HORIZONTAL_PLATFORMS = _platforms(
-    SEWER_03_HORIZONTAL_X,
-    SEWER_03_HORIZONTAL_BOTTOM,
-    192,
-    (
-        (57, 150, 94),
-        (122, 312, 131),
-        (529, 612, 117),
-        (0, 630, 177),
+        (0, 76, 98),
+        (140, 216, 162),
+        (74, 140, 205),
+        (0, 6, SEWER_03_ENTRY_SURFACE),
+        (9, 76, 331),
+        (225, 296, 351),
+        (581, 649, 351),
+        (126, 202, 408),
+        (48, 76, 432),
+        (294, 401, 432),
+        (589, 659, 432),
+        (0, 669, 459),
     ),
 )
 
-MAP_PLATFORMS = (
-    SEWER_01_PLATFORMS
-    + SEWER_02_PLATFORMS
-    + SEWER_03_VERTICAL_PLATFORMS
-    + SEWER_03_HORIZONTAL_PLATFORMS
-)
+MAP_REGIONS = SEWER_01_REGIONS + SEWER_02_REGIONS + SEWER_03_REGIONS
+MAP_PLATFORMS = SEWER_01_PLATFORMS + SEWER_02_PLATFORMS + SEWER_03_PLATFORMS
+
+# The last corridor of sewer_03 leads to the boss arena.
+SEWER_03_HORIZONTAL_X = SEWER_03_REGIONS[2][0]
+SEWER_03_HORIZONTAL_BOTTOM = SEWER_03_REGIONS[2][2]
+SEWER_03_HORIZONTAL_TOP = SEWER_03_REGIONS[2][3]
+
+MAP_WIDTH = max(right for left, right, bottom, top in MAP_REGIONS)
+MAP_BOTTOM = min(bottom for left, right, bottom, top in MAP_REGIONS)
+MAP_TOP = max(top for left, right, bottom, top in MAP_REGIONS)
+
+
+def _surface_under(x, y=None):
+    """Highest platform under x (below y, if given)."""
+    return max(
+        surface_y
+        for left, right, surface_y in MAP_PLATFORMS
+        if left <= x <= right and (y is None or surface_y <= y)
+    )
+
 
 PLAYER_START_X = 100
 PLAYER_START_Y = SEWER_01_PLATFORMS[0][2]
-MELEE_ENEMY_START_X = 280
-MELEE_ENEMY_START_Y = PLAYER_START_Y
-RANGED_ENEMY_START_X = 1100
-RANGED_ENEMY_START_Y = max(
-    surface_y
-    for left, right, surface_y in MAP_PLATFORMS
-    if left <= RANGED_ENEMY_START_X <= right
-)
-TRAINING_TARGET_START_X = 800
-TRAINING_TARGET_START_Y = max(
-    surface_y
-    for left, right, surface_y in MAP_PLATFORMS
-    if left <= TRAINING_TARGET_START_X <= right
-)
+MELEE_ENEMY_START_X = (SEWER_01_PLATFORMS[1][0] + SEWER_01_PLATFORMS[1][1]) / 2
+MELEE_ENEMY_START_Y = SEWER_01_PLATFORMS[1][2]
+RANGED_ENEMY_START_X = SEWER_02_X + 740 * MAP_SCALE
+RANGED_ENEMY_START_Y = _surface_under(RANGED_ENEMY_START_X)
+TRAINING_TARGET_START_X = SEWER_02_X + 76 * MAP_SCALE
+TRAINING_TARGET_START_Y = _surface_under(TRAINING_TARGET_START_X)
 
-_BACKGROUND_SEGMENTS = (
-    ("sewer_01.png", 0, SEWER_01_BOTTOM, 268, 411),
-    ("sewer_02.png", 0, SEWER_02_BOTTOM, 1171, 203),
-    (
-        "sewer_03_vertical.png",
-        SEWER_03_VERTICAL_X,
-        SEWER_03_VERTICAL_BOTTOM,
-        203,
-        456,
-    ),
-    (
-        "sewer_03_horizontal.png",
-        SEWER_03_HORIZONTAL_X,
-        SEWER_03_HORIZONTAL_BOTTOM,
-        630,
-        192,
-    ),
-)
-
-MAP_REGIONS = tuple(
-    (
-        x,
-        x + width * MAP_SCALE,
-        bottom,
-        bottom + height * MAP_SCALE,
-    )
-    for _, x, bottom, width, height in _BACKGROUND_SEGMENTS
-)
+_ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
+_IMAGES = {}
 
 
 def draw(camera_x=0, camera_y=0):
-    for filename, x, bottom, width, height in _BACKGROUND_SEGMENTS:
+    for filename, x, bottom, width, height in _SEGMENTS:
         image = _IMAGES.get(filename)
         if image is None:
             image = load_image(str(_ASSET_DIRECTORY / filename))

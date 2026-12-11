@@ -1,4 +1,4 @@
-from math import cos, hypot, pi, sin, sqrt
+from math import ceil, cos, hypot, pi, sin, sqrt
 import random
 
 from pico2d import (
@@ -23,15 +23,20 @@ from pico2d import (
 from combat import SPIRIT_MARK_SIZE, Projectile, segment_intersects_rectangle
 from sprites import (
     ANIMATION_SPEED_MULTIPLIER,
+    CHARACTER_SCALE,
     HIT_FLASH_DURATION,
+    WORLD_ZOOM,
     draw_sprite,
 )
 
 
 CANVAS_WIDTH = 1200
 CANVAS_HEIGHT = 900
-PLAYER_WIDTH = 20
-PLAYER_HEIGHT = 45
+# The part of the world the camera shows (the screen at WORLD_ZOOM).
+VIEW_WIDTH = CANVAS_WIDTH / WORLD_ZOOM
+VIEW_HEIGHT = CANVAS_HEIGHT / WORLD_ZOOM
+PLAYER_WIDTH = 20 * CHARACTER_SCALE
+PLAYER_HEIGHT = 45 * CHARACTER_SCALE
 BASE_PLAYER_MOVE_SPEED = CANVAS_WIDTH / 7
 PLAYER_MOVE_SPEED_MULTIPLIER = 2.5
 PLAYER_MOVE_SPEED = BASE_PLAYER_MOVE_SPEED * PLAYER_MOVE_SPEED_MULTIPLIER
@@ -49,14 +54,16 @@ MADNESS_RISE_PER_SPIRIT = 12.0
 MADNESS_DECAY_PER_SECOND = 15.0
 MADNESS_DAMAGE = 15
 MADNESS_STUN_DURATION = 1.0
-JUMP_HEIGHT = PLAYER_HEIGHT * 3
+# In map units (not player heights) so ledges stay reachable at any
+# CHARACTER_SCALE.
+JUMP_HEIGHT = 135
 GRAVITY = 1800.0
 JUMP_SPEED = sqrt(2 * GRAVITY * JUMP_HEIGHT)
-SWORD_ATTACK_WIDTH = 270
-SWORD_ATTACK_HEIGHT = 100
-SWORD_AIR_ATTACK_RADIUS = 173
-SWORD_FINISHER_WIDTH = 165
-SWORD_FINISHER_HEIGHT = 260
+SWORD_ATTACK_WIDTH = 270 * CHARACTER_SCALE
+SWORD_ATTACK_HEIGHT = 100 * CHARACTER_SCALE
+SWORD_AIR_ATTACK_RADIUS = 173 * CHARACTER_SCALE
+SWORD_FINISHER_WIDTH = 165 * CHARACTER_SCALE
+SWORD_FINISHER_HEIGHT = 260 * CHARACTER_SCALE
 BASIC_ATTACK_SPEED_MULTIPLIER = 0.7
 SWORD_ATTACK_DURATION = (
     0.14
@@ -65,25 +72,28 @@ SWORD_ATTACK_DURATION = (
 )
 SWORD_COMBO_WINDOW = 0.65
 GROUND_ATTACK_SPRITE_FRAMES = ((0, 4), (5, 9), (10, 15))
-PLAYER_SPRITE_WIDTH = 96
-PLAYER_SPRITE_HEIGHT = 120
-IDLE_SPRITE_WIDTH = 88
-IDLE_SPRITE_HEIGHT = 117
-ATTACK_SPRITE_WIDTH = 358
-ATTACK_SPRITE_HEIGHT = 276
+PLAYER_SPRITE_WIDTH = 96 * CHARACTER_SCALE
+PLAYER_SPRITE_HEIGHT = 120 * CHARACTER_SCALE
+IDLE_SPRITE_WIDTH = 88 * CHARACTER_SCALE
+IDLE_SPRITE_HEIGHT = 117 * CHARACTER_SCALE
+ATTACK_SPRITE_WIDTH = 358 * CHARACTER_SCALE
+ATTACK_SPRITE_HEIGHT = 276 * CHARACTER_SCALE
 JUMP_ANIMATION_DURATION = 2 * JUMP_SPEED / GRAVITY
 JUMP_SPRITE_FRAME_COUNT = 14
 JEOL_DASH_DISTANCE = 360
 JEOL_COOLDOWN_DURATION = 1.0
+# The dash path is checked against the map every few pixels so it stops at
+# walls instead of passing through them or ending in the background.
+JEOL_PATH_STEP = 4.0
 JEOL_TRAIL_DURATION = 0.14
 # Visual-only dash effect (afterimages, streak, speed lines, arrival burst).
 JEOL_EFFECT_DURATION = 0.32
 JEOL_AFTERIMAGE_COUNT = 5
 JEOL_AFTERIMAGE_TINT = (120, 205, 255)
 JEOL_SPEED_LINE_COUNT = 12
-JEOL_SPEED_LINE_SPREAD = 38
+JEOL_SPEED_LINE_SPREAD = 38 * CHARACTER_SCALE
 JEOL_BURST_LINE_COUNT = 8
-JEOL_BURST_RADIUS = 46
+JEOL_BURST_RADIUS = 46 * CHARACTER_SCALE
 JEOL_STREAK_COLORS = (
     (255, 255, 255),
     (205, 240, 255),
@@ -130,8 +140,8 @@ class Player:
         self.spirit = SPIRIT_START
         self.aim_x = CANVAS_WIDTH * 3 / 4
         self.aim_y = FLOOR_HEIGHT + PLAYER_HEIGHT / 2
-        self.mouse_x = self.aim_x
-        self.mouse_y = CANVAS_HEIGHT - self.aim_y
+        self.mouse_x = self.aim_x * WORLD_ZOOM
+        self.mouse_y = CANVAS_HEIGHT - self.aim_y * WORLD_ZOOM
         self.camera_x = 0
         self.camera_y = 0
         self.combo_index = 0
@@ -294,6 +304,7 @@ class Player:
         world_width=CANVAS_WIDTH,
         world_bottom=FLOOR_HEIGHT,
         world_top=CANVAS_HEIGHT,
+        map_regions=None,
     ):
         self.jeol_mark_hit = False
         if self.weapon != WEAPON_SWORD:
@@ -323,6 +334,12 @@ class Player:
             ),
             world_top - PLAYER_HEIGHT / 2,
         )
+        if map_regions is not None:
+            end_x, end_y = self._clip_dash_to_map(
+                start,
+                (end_x, end_y),
+                map_regions,
+            )
 
         if mark_position is not None:
             mark_x, mark_y = mark_position
@@ -362,6 +379,53 @@ class Player:
         else:
             self.jump_count = max(1, self.jump_count)
         return self.jeol_attack_segment
+
+    def _clip_dash_to_map(self, start, end, map_regions):
+        """Return the farthest point of the dash (centre coordinates) the
+        player reaches before leaving the map's rooms.
+
+        Rooms form an irregular shape inside the map's bounding box, so a
+        dash aimed at the background used to end outside every room, where
+        the player could neither move nor fall.
+        """
+        start_x, start_y = start
+        end_x, end_y = end
+
+        def point(progress):
+            return (
+                start_x + (end_x - start_x) * progress,
+                start_y + (end_y - start_y) * progress,
+            )
+
+        def inside(progress):
+            x, center_y = point(progress)
+            return self._is_inside_map(
+                x,
+                center_y - PLAYER_HEIGHT / 2,
+                map_regions,
+            )
+
+        if not inside(0.0):
+            return end
+        steps = max(
+            1,
+            ceil(hypot(end_x - start_x, end_y - start_y) / JEOL_PATH_STEP),
+        )
+        reached = 0.0
+        for step in range(1, steps + 1):
+            progress = step / steps
+            if inside(progress):
+                reached = progress
+                continue
+            blocked = progress
+            for _ in range(20):
+                middle = (reached + blocked) / 2
+                if inside(middle):
+                    reached = middle
+                else:
+                    blocked = middle
+            break
+        return point(reached)
 
     def _start_jeol_effect(self, start, end):
         length = hypot(end[0] - start[0], end[1] - start[1])
@@ -842,8 +906,9 @@ class Player:
             return
         self.mouse_x = x
         self.mouse_y = y
-        self.aim_x = x + camera_x
-        self.aim_y = CANVAS_HEIGHT - y + camera_y
+        # Screen pixels -> world units (the world is drawn at WORLD_ZOOM).
+        self.aim_x = x / WORLD_ZOOM + camera_x
+        self.aim_y = (CANVAS_HEIGHT - y) / WORLD_ZOOM + camera_y
 
     def _update_combat_timers(self, delta_time):
         self.combo_time_remaining = max(

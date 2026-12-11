@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from math import cos, sin
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from sdl2 import (
     SDL_BLENDMODE_ADD,
     SDL_BLENDMODE_BLEND,
     SDL_BLENDMODE_NONE,
+    SDL_RenderSetScale,
     SDL_SetRenderDrawBlendMode,
     SDL_SetTextureAlphaMod,
     SDL_SetTextureBlendMode,
@@ -16,6 +18,14 @@ from sdl2 import (
 
 ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
 ANIMATION_SPEED_MULTIPLIER = 0.5
+# Scale of the game (산나비 style: a big world, a small character).
+# WORLD_ZOOM: on-screen pixels per world unit, so the map (and its rooms)
+# looks bigger and the camera shows less of it at once.
+# CHARACTER_SCALE: player and basic enemies (sprites, hitboxes, attack
+# reach) relative to the original art size. Movement, jumps and dashes are
+# measured in map units and do not change, so every ledge stays reachable.
+WORLD_ZOOM = 1.5
+CHARACTER_SCALE = 0.8
 # How long something flashes white after taking damage.
 HIT_FLASH_DURATION = 0.12
 _IMAGES = {}
@@ -62,6 +72,27 @@ def preload_assets(limit=None):
     for name in to_load:
         _get_image(name)
     return len(pending) - len(to_load)
+
+
+@contextmanager
+def world_zoom(zoom=WORLD_ZOOM):
+    """Draw the world magnified by ``zoom``.
+
+    SDL scales every coordinate; pico2d flips y with its canvas height, so
+    that is shrunk to the zoomed view for the duration.
+    """
+    renderer = getattr(_pico2d_core, "renderer", None)
+    canvas_height = getattr(_pico2d_core, "canvas_height", None)
+    if not renderer or canvas_height is None or zoom == 1:
+        yield
+        return
+    SDL_RenderSetScale(renderer, zoom, zoom)
+    _pico2d_core.canvas_height = canvas_height / zoom
+    try:
+        yield
+    finally:
+        _pico2d_core.canvas_height = canvas_height
+        SDL_RenderSetScale(renderer, 1.0, 1.0)
 
 
 def draw_translucent_rectangle(x1, y1, x2, y2, r, g, b, a):

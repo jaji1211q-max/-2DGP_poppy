@@ -14,7 +14,13 @@ The mouse cursor is replaced by a crosshair; while 강 is active a small
 
 from math import exp
 
+import pico2d.pico2d as _pico2d_core
 from pico2d import draw_circle, draw_line, draw_rectangle
+from sdl2 import (
+    SDL_BLENDMODE_BLEND,
+    SDL_BLENDMODE_NONE,
+    SDL_SetRenderDrawBlendMode,
+)
 
 import text
 from player import (
@@ -102,6 +108,9 @@ POSSESSED_AMMO_COLOR = (166, 112, 224)
 RELOAD_COLOR = (120, 104, 60)
 CROSSHAIR_COLOR = (245, 245, 245)
 MADNESS_SHAKE_RATIO = 0.75
+# The HUD fades when the player walks behind it, so they are never hidden.
+HUD_HIDDEN_OPACITY = 0.3
+HUD_FADE_RATE = 10.0
 # Lost HP lingers as a pale bar, then drains away, so hits read clearly.
 HEALTH_TRAIL_HOLD = 0.45
 HEALTH_TRAIL_RATE = 6.0
@@ -173,11 +182,68 @@ class _HealthTrail:
 
 
 _health_trail = _HealthTrail()
+# Current HUD opacity (eased) and the opacity used by the draw helpers.
+_hud_opacity = 1.0
+_draw_opacity = 1.0
 
 
-def update_hud(player, delta_time):
-    """Advance HUD animations (the trailing damage bar)."""
+def hud_bounds():
+    """Screen rectangle (left, bottom, right, top) the HUD covers."""
+    return (
+        HUD_MARGIN,
+        HUD_MARGIN,
+        AMMO_LEFT + AMMO_WIDTH,
+        max(
+            SPELL_BOTTOM + ACTIVE_SPELL_SIZE,
+            SPIRIT_PIP_BOTTOM + SPIRIT_PIP_SIZE,
+            AMMO_BOTTOM + AMMO_HEIGHT,
+        ),
+    )
+
+
+def update_hud(player, delta_time, player_screen_bounds=None):
+    """Advance HUD animations: the trailing damage bar, and fading out
+    while ``player_screen_bounds`` overlaps the HUD."""
+    global _hud_opacity
     _health_trail.update(player, delta_time)
+    hidden = False
+    if player_screen_bounds is not None:
+        left, bottom, right, top = player_screen_bounds
+        hud_left, hud_bottom, hud_right, hud_top = hud_bounds()
+        hidden = (
+            left < hud_right and right > hud_left
+            and bottom < hud_top and top > hud_bottom
+        )
+    target = HUD_HIDDEN_OPACITY if hidden else 1.0
+    _hud_opacity = target + (_hud_opacity - target) * exp(
+        -HUD_FADE_RATE * delta_time
+    )
+
+
+def hud_opacity():
+    return _hud_opacity
+
+
+# Draw helpers: every HUD primitive goes through these so the whole HUD can
+# be drawn translucent.
+def _alpha():
+    return int(255 * _draw_opacity)
+
+
+def _rect(*args, **kwargs):
+    draw_rectangle(*args, a=_alpha(), **kwargs)
+
+
+def _circle(*args, **kwargs):
+    draw_circle(*args, a=_alpha(), **kwargs)
+
+
+def _line(*args, **kwargs):
+    draw_line(*args, a=_alpha(), **kwargs)
+
+
+def _text(*args, **kwargs):
+    text.draw_text(*args, opacity=_draw_opacity, **kwargs)
 
 
 def skull_emergence(spirit):
@@ -203,7 +269,7 @@ def _inside_portrait(x, y):
 
 def _outline(left, bottom, right, top, color, thickness=1):
     for inset in range(thickness):
-        draw_rectangle(
+        _rect(
             left + inset,
             bottom + inset,
             right - inset,
@@ -246,7 +312,7 @@ def _draw_skull(spirit, madness_ratio, time):
             if symbol == run_symbol:
                 continue
             if run_symbol not in (None, "."):
-                draw_rectangle(
+                _rect(
                     left + run_start * SKULL_CELL,
                     cell_bottom,
                     cell_left - 1,
@@ -260,7 +326,7 @@ def _draw_skull(spirit, madness_ratio, time):
 
 def _draw_portrait(player):
     madness_ratio = _clamp01(player.madness / MADNESS_MAX)
-    draw_circle(
+    _circle(
         PORTRAIT_CENTER_X,
         PORTRAIT_CENTER_Y,
         PORTRAIT_RADIUS,
@@ -269,7 +335,7 @@ def _draw_portrait(player):
     )
     _draw_skull(player.spirit, madness_ratio, player.animation_time)
     for radius in (PORTRAIT_RADIUS, PORTRAIT_RADIUS - 1):
-        draw_circle(
+        _circle(
             PORTRAIT_CENTER_X,
             PORTRAIT_CENTER_Y,
             radius,
@@ -280,7 +346,7 @@ def _draw_portrait(player):
 def _draw_spirit_pips(player):
     for index in range(SPIRIT_MAX):
         left = HUD_MARGIN + index * SPIRIT_PIP_SPACING
-        draw_rectangle(
+        _rect(
             left,
             SPIRIT_PIP_BOTTOM,
             left + SPIRIT_PIP_SIZE,
@@ -292,7 +358,7 @@ def _draw_spirit_pips(player):
 
 # --- 착란 / HP bars -------------------------------------------------------
 def _draw_madness_bar(player):
-    draw_rectangle(
+    _rect(
         BAR_LEFT,
         MADNESS_BAR_BOTTOM,
         BAR_RIGHT,
@@ -302,7 +368,7 @@ def _draw_madness_bar(player):
     )
     fill_width = BAR_WIDTH * _clamp01(player.madness / MADNESS_MAX)
     if fill_width > 0:
-        draw_rectangle(
+        _rect(
             BAR_LEFT,
             MADNESS_BAR_BOTTOM,
             BAR_LEFT + fill_width,
@@ -315,7 +381,7 @@ def _draw_madness_bar(player):
 
 
 def _draw_health_bar(player):
-    draw_rectangle(
+    _rect(
         BAR_LEFT,
         HEALTH_BAR_BOTTOM,
         BAR_RIGHT,
@@ -329,7 +395,7 @@ def _draw_health_bar(player):
         _health_trail.value_for(player) / PLAYER_MAX_HEALTH
     )
     if trail_ratio > health_ratio:
-        draw_rectangle(
+        _rect(
             fill_right,
             HEALTH_BAR_BOTTOM,
             BAR_LEFT + BAR_WIDTH * trail_ratio,
@@ -338,7 +404,7 @@ def _draw_health_bar(player):
             filled=True,
         )
     if health_ratio > 0:
-        draw_rectangle(
+        _rect(
             BAR_LEFT,
             HEALTH_BAR_BOTTOM,
             fill_right,
@@ -348,7 +414,7 @@ def _draw_health_bar(player):
         )
         stroke_x = BAR_LEFT + 4
         while stroke_x + HATCH_SLANT <= fill_right - 2:
-            draw_line(
+            _line(
                 stroke_x,
                 HEALTH_BAR_BOTTOM + 2,
                 stroke_x + HATCH_SLANT,
@@ -358,7 +424,7 @@ def _draw_health_bar(player):
             stroke_x += HATCH_SPACING
     _outline(BAR_LEFT, HEALTH_BAR_BOTTOM, BAR_RIGHT, HEALTH_BAR_TOP,
              FRAME_COLOR)
-    text.draw_text(
+    _text(
         "HP",
         (BAR_LEFT + BAR_RIGHT) / 2,
         (HEALTH_BAR_BOTTOM + HEALTH_BAR_TOP) / 2,
@@ -405,9 +471,9 @@ def _draw_spell(left, size, name, key, state, ratio, standby):
     bottom = SPELL_BOTTOM
     right = left + size
     top = bottom + size
-    draw_rectangle(left, bottom, right, top, *SPELL_BACKGROUND, filled=True)
+    _rect(left, bottom, right, top, *SPELL_BACKGROUND, filled=True)
     if state == "cooldown":
-        draw_rectangle(
+        _rect(
             left,
             top - size * ratio,
             right,
@@ -416,7 +482,7 @@ def _draw_spell(left, size, name, key, state, ratio, standby):
             filled=True,
         )
     elif state == "active":
-        draw_rectangle(
+        _rect(
             left,
             bottom,
             left + size * ratio,
@@ -446,7 +512,7 @@ def _draw_spell(left, size, name, key, state, ratio, standby):
     _outline(left, bottom, right, top, frame_color,
              thickness=1 if standby else 2)
 
-    text.draw_text(
+    _text(
         name,
         left + size / 2,
         bottom + size / 2 + (0 if standby or key is None else 3),
@@ -457,7 +523,7 @@ def _draw_spell(left, size, name, key, state, ratio, standby):
         max_width=size - 6,
     )
     if key is not None and not standby:
-        text.draw_text(key, right - 4, bottom + 8, 10, text_color,
+        _text(key, right - 4, bottom + 8, 10, text_color,
                        align=text.ALIGN_RIGHT)
 
 
@@ -481,7 +547,7 @@ def _draw_spells(player):
 def _draw_ammo(player):
     right = AMMO_LEFT + AMMO_WIDTH
     top = AMMO_BOTTOM + AMMO_HEIGHT
-    draw_rectangle(AMMO_LEFT, AMMO_BOTTOM, right, top, *BAR_BACKGROUND,
+    _rect(AMMO_LEFT, AMMO_BOTTOM, right, top, *BAR_BACKGROUND,
                    filled=True)
     cell_height = (
         AMMO_HEIGHT - AMMO_CELL_GAP * (GUN_MAGAZINE_SIZE + 1)
@@ -495,7 +561,7 @@ def _draw_ammo(player):
         reload_ratio = _clamp01(
             1 - player.reload_time_remaining / GUN_RELOAD_DURATION
         )
-        draw_rectangle(
+        _rect(
             AMMO_LEFT + AMMO_CELL_GAP,
             AMMO_BOTTOM + AMMO_CELL_GAP,
             right - AMMO_CELL_GAP,
@@ -509,7 +575,7 @@ def _draw_ammo(player):
             cell_bottom = AMMO_BOTTOM + AMMO_CELL_GAP + index * (
                 cell_height + AMMO_CELL_GAP
             )
-            draw_rectangle(
+            _rect(
                 AMMO_LEFT + AMMO_CELL_GAP,
                 cell_bottom,
                 right - AMMO_CELL_GAP,
@@ -526,9 +592,9 @@ def _draw_ammo(player):
 def _draw_cursor(player):
     x = player.mouse_x
     y = CANVAS_HEIGHT - player.mouse_y
-    draw_circle(x, y, CROSSHAIR_RADIUS, *CROSSHAIR_COLOR)
+    _circle(x, y, CROSSHAIR_RADIUS, *CROSSHAIR_COLOR)
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        draw_line(
+        _line(
             x + dx * 4,
             y + dy * 4,
             x + dx * CROSSHAIR_ARM,
@@ -539,11 +605,11 @@ def _draw_cursor(player):
     if kang_ratio > 0:
         badge_x = x + KANG_BADGE_OFFSET[0]
         badge_y = y + KANG_BADGE_OFFSET[1]
-        draw_circle(badge_x, badge_y, KANG_BADGE_RADIUS, *SPELL_BACKGROUND,
+        _circle(badge_x, badge_y, KANG_BADGE_RADIUS, *SPELL_BACKGROUND,
                     filled=True)
         # Remaining time drains the coloured ring from full to a sliver.
-        draw_circle(badge_x, badge_y, KANG_BADGE_RADIUS, *KANG_COLOR)
-        draw_rectangle(
+        _circle(badge_x, badge_y, KANG_BADGE_RADIUS, *KANG_COLOR)
+        _rect(
             badge_x - KANG_BADGE_RADIUS,
             badge_y - KANG_BADGE_RADIUS - 5,
             badge_x - KANG_BADGE_RADIUS + 2 * KANG_BADGE_RADIUS * kang_ratio,
@@ -551,18 +617,31 @@ def _draw_cursor(player):
             *KANG_COLOR,
             filled=True,
         )
-        text.draw_text("강", badge_x, badge_y, 13, KANG_COLOR,
+        _text("강", badge_x, badge_y, 13, KANG_COLOR,
                        align=text.ALIGN_CENTER, bold=True)
 
 
 def draw_hud(player, show_cursor=True):
     """Draw the whole player HUD (bottom-left) and the crosshair."""
-    _draw_spells(player)
-    _draw_ammo(player)
-    # Bars before the portrait so its frame overlaps their left ends.
-    _draw_madness_bar(player)
-    _draw_health_bar(player)
-    _draw_portrait(player)
-    _draw_spirit_pips(player)
+    global _draw_opacity
+    renderer = getattr(_pico2d_core, "renderer", None)
+    _draw_opacity = min(_hud_opacity, 1.0)
+    translucent = _draw_opacity < 0.995 and renderer
+    if translucent:
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND)
+    else:
+        _draw_opacity = 1.0
+    try:
+        _draw_spells(player)
+        _draw_ammo(player)
+        # Bars before the portrait so its frame overlaps their left ends.
+        _draw_madness_bar(player)
+        _draw_health_bar(player)
+        _draw_portrait(player)
+        _draw_spirit_pips(player)
+    finally:
+        _draw_opacity = 1.0
+        if translucent:
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE)
     if show_cursor:
         _draw_cursor(player)

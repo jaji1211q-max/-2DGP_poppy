@@ -3,58 +3,97 @@ import unittest
 import map_structure
 
 
+def room_contains(room, x, y):
+    left, right, bottom, top = room
+    return left <= x <= right and bottom <= y <= top
+
+
 class MapStructureTests(unittest.TestCase):
-    def test_map_sections_connect_in_the_reference_layout(self):
+    def test_sections_are_laid_left_to_right_on_one_floor(self):
+        scale = map_structure.MAP_SCALE
         self.assertAlmostEqual(
-            map_structure.SEWER_01_WIDTH * map_structure.MAP_SCALE,
-            600,
-        )
-        self.assertAlmostEqual(
-            map_structure.SEWER_01_BOTTOM,
-            map_structure.SEWER_02_TOP,
+            map_structure.SEWER_02_X,
+            map_structure.SEWER_01_IMAGE_WIDTH * scale,
         )
         self.assertAlmostEqual(
-            map_structure.SEWER_03_VERTICAL_TOP,
-            map_structure.SEWER_02_TOP,
+            map_structure.SEWER_03_X,
+            map_structure.SEWER_02_X
+            + map_structure.SEWER_02_IMAGE_WIDTH * scale,
         )
-        self.assertAlmostEqual(
-            map_structure.SEWER_03_HORIZONTAL_TOP,
-            map_structure.SEWER_03_VERTICAL_BOTTOM,
-        )
-        self.assertGreater(map_structure.MAP_WIDTH, 3 * 1200)
-
-    def test_map_has_walkable_surfaces_across_all_background_sections(self):
-        platform_groups = (
-            (0, map_structure.SEWER_01_BOTTOM, map_structure.SEWER_01_TOP),
-            (0, map_structure.SEWER_02_BOTTOM, map_structure.SEWER_02_TOP),
-            (
-                map_structure.SEWER_03_VERTICAL_X,
-                map_structure.SEWER_03_VERTICAL_BOTTOM,
-                map_structure.SEWER_03_VERTICAL_TOP,
-            ),
-            (
-                map_structure.SEWER_03_HORIZONTAL_X,
-                map_structure.SEWER_03_HORIZONTAL_BOTTOM,
-                map_structure.SEWER_03_HORIZONTAL_TOP,
-            ),
-        )
-
-        for segment_left, segment_bottom, segment_top in platform_groups:
-            self.assertTrue(
-                any(
-                    left < segment_left + 300
-                    and right > segment_left
-                    and segment_bottom <= surface_y <= segment_top
-                    for left, right, surface_y in map_structure.MAP_PLATFORMS
-                )
+        # sewer_01's floor, sewer_02's floor and the top of sewer_03's
+        # entry wall are all at FLOOR_HEIGHT.
+        for platforms in (
+            map_structure.SEWER_01_PLATFORMS,
+            map_structure.SEWER_02_PLATFORMS,
+        ):
+            self.assertAlmostEqual(
+                platforms[-1][2], map_structure.FLOOR_HEIGHT
             )
-
         self.assertTrue(
             any(
                 abs(surface_y - map_structure.FLOOR_HEIGHT) < 1e-6
-                for _, _, surface_y in map_structure.MAP_PLATFORMS
+                and left <= map_structure.SEWER_03_X <= right
+                for left, right, surface_y in map_structure.SEWER_03_PLATFORMS
             )
         )
+        self.assertGreater(map_structure.MAP_WIDTH, 3 * 1200)
+
+    def test_rooms_connect_into_one_walkable_path(self):
+        floor = map_structure.FLOOR_HEIGHT + 1
+        # Walk along the floor from sewer_01 into sewer_03's entry.
+        x = map_structure.PLAYER_START_X
+        while x < map_structure.SEWER_03_X + 10:
+            self.assertTrue(
+                any(
+                    room_contains(room, x, floor)
+                    for room in map_structure.MAP_REGIONS
+                ),
+                x,
+            )
+            x += 5
+        # sewer_03's shaft drops into the last corridor.
+        bottom = map_structure.SEWER_03_PLATFORMS[-1][2] + 1
+        self.assertTrue(
+            any(
+                room_contains(room, map_structure.MAP_WIDTH - 5, bottom)
+                for room in map_structure.MAP_REGIONS
+            )
+        )
+
+    def test_every_platform_lies_inside_a_room(self):
+        for left, right, surface_y in map_structure.MAP_PLATFORMS:
+            middle = (left + right) / 2
+            self.assertTrue(
+                any(
+                    room_contains(room, middle, surface_y + 1)
+                    for room in map_structure.MAP_REGIONS
+                ),
+                (left, right, surface_y),
+            )
+
+    def test_start_and_spawn_points_stand_on_platforms(self):
+        for x, y in (
+            (map_structure.PLAYER_START_X, map_structure.PLAYER_START_Y),
+            (
+                map_structure.MELEE_ENEMY_START_X,
+                map_structure.MELEE_ENEMY_START_Y,
+            ),
+            (
+                map_structure.RANGED_ENEMY_START_X,
+                map_structure.RANGED_ENEMY_START_Y,
+            ),
+            (
+                map_structure.TRAINING_TARGET_START_X,
+                map_structure.TRAINING_TARGET_START_Y,
+            ),
+        ):
+            self.assertIn(
+                True,
+                [
+                    left <= x <= right and abs(surface_y - y) < 1e-6
+                    for left, right, surface_y in map_structure.MAP_PLATFORMS
+                ],
+            )
 
 
 if __name__ == "__main__":

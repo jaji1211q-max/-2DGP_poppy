@@ -6,7 +6,7 @@ from pico2d import SDL_KEYDOWN, SDLK_1, SDLK_2, SDLK_3, draw_rectangle
 import hud
 import map_structure
 import skull
-from sprites import draw_translucent_rectangle
+from sprites import WORLD_ZOOM, draw_translucent_rectangle, world_zoom
 from combat import (
     SPIRIT_MARK_SIZE,
     TARGET_HEIGHT,
@@ -37,7 +37,11 @@ from player import (
     KANG_DOT_DURATION,
     Player,
     PLAYER_HEIGHT,
+    PLAYER_SPRITE_HEIGHT,
+    PLAYER_SPRITE_WIDTH,
     PLAYER_WIDTH,
+    VIEW_HEIGHT,
+    VIEW_WIDTH,
     SPELL_JEOL,
     SPELL_KANG,
     WEAPON_GUN,
@@ -63,6 +67,14 @@ FEEDBACK_PLAYER_HURT = (0.08, 10.0, 0.3)
 # Walking into the right end of the last sewer room starts the boss fight.
 BOSS_GATE_MARGIN = 80
 BOSS_TRANSITION_DURATION = 1.0
+
+
+def _fit_view(start, low, high, view_size):
+    """Clamp a view [start, start + view_size] inside [low, high], or centre
+    it when the span is smaller than the view."""
+    if high - low <= view_size:
+        return (low + high) / 2 - view_size / 2
+    return min(max(start, low), high - view_size)
 
 
 class GameWorld:
@@ -154,10 +166,12 @@ class GameWorld:
         self._update_camera(self.player)
         self.player.aim_x = self.player.x + 200
         self.player.aim_y = self.player.y + PLAYER_HEIGHT / 2
-        self.player.mouse_x = self.player.aim_x - self.camera_x
-        self.player.mouse_y = (
-            CANVAS_HEIGHT - (self.player.aim_y - self.camera_y)
-        )
+        self.player.mouse_x = (
+            self.player.aim_x - self.camera_x
+        ) * WORLD_ZOOM
+        self.player.mouse_y = CANVAS_HEIGHT - (
+            self.player.aim_y - self.camera_y
+        ) * WORLD_ZOOM
 
     def handle_event(self, event):
         player = self._get_player()
@@ -205,7 +219,11 @@ class GameWorld:
         )
         self._update_camera(player, delta_time)
         self.update_effects(delta_time)
-        hud.update_hud(player, delta_time)
+        hud.update_hud(
+            player,
+            delta_time,
+            self.player_screen_bounds(player),
+        )
         if self.battle is None and self._reached_boss_gate(player):
             self.transition_time = 0.0
             return
@@ -240,6 +258,32 @@ class GameWorld:
             24,
             filled=True,
         )
+        player = self._get_player()
+        with world_zoom():
+            self._draw_world(player, camera_x, camera_y)
+        if self.battle is not None:
+            self.battle.draw_hud(CANVAS_WIDTH, CANVAS_HEIGHT)
+        hud.draw_hud(player, show_cursor=show_cursor)
+        if self.transition_time is not None:
+            half = BOSS_TRANSITION_DURATION / 2
+            progress = (
+                self.transition_time / half
+                if self.transition_time < half
+                else 1 - (self.transition_time - half) / half
+            )
+            draw_translucent_rectangle(
+                0,
+                0,
+                CANVAS_WIDTH,
+                CANVAS_HEIGHT,
+                0,
+                0,
+                0,
+                int(255 * min(max(progress, 0), 1)),
+            )
+
+    def _draw_world(self, player, camera_x, camera_y):
+        """Everything in world units, drawn magnified by WORLD_ZOOM."""
         if self.battle is not None:
             skull.draw_arena(camera_x, camera_y)
             self.battle.draw_ground(camera_x, camera_y)
@@ -266,29 +310,9 @@ class GameWorld:
             projectile.draw(camera_x, camera_y)
         for projectile in self.enemy_projectiles:
             projectile.draw(camera_x, camera_y)
-        player = self._get_player()
         player.draw(camera_x, camera_y)
         if self.battle is not None:
             self.battle.draw_air(camera_x, camera_y)
-            self.battle.draw_hud(CANVAS_WIDTH, CANVAS_HEIGHT)
-        hud.draw_hud(player, show_cursor=show_cursor)
-        if self.transition_time is not None:
-            half = BOSS_TRANSITION_DURATION / 2
-            progress = (
-                self.transition_time / half
-                if self.transition_time < half
-                else 1 - (self.transition_time - half) / half
-            )
-            draw_translucent_rectangle(
-                0,
-                0,
-                CANVAS_WIDTH,
-                CANVAS_HEIGHT,
-                0,
-                0,
-                0,
-                int(255 * min(max(progress, 0), 1)),
-            )
 
     def finalize(self):
         self.player = None
@@ -360,19 +384,17 @@ class GameWorld:
             elif player.y > self.camera_anchor_y + CAMERA_AIR_MARGIN:
                 self.camera_anchor_y = player.y - CAMERA_AIR_MARGIN
 
-        target_x = player.x - CANVAS_WIDTH / 2 + self.camera_look_ahead
-        if self.battle is not None:
-            target_x = min(
-                max(target_x, 0),
-                max(skull.ARENA_WIDTH - CANVAS_WIDTH, 0),
-            )
-            target_y = (skull.ARENA_BOTTOM + skull.ARENA_TOP) / 2 - (
-                CANVAS_HEIGHT / 2
-            )
-        else:
-            target_y = (
-                self.camera_anchor_y + PLAYER_HEIGHT / 2 - CANVAS_HEIGHT / 2
-            )
+        target_x = player.x - VIEW_WIDTH / 2 + self.camera_look_ahead
+        target_y = (
+            self.camera_anchor_y + PLAYER_HEIGHT / 2 - VIEW_HEIGHT / 2
+        )
+        # Keep the view inside the player's room so the empty space around
+        # the map never shows; a room smaller than the view is centred.
+        room = self._camera_room(player)
+        if room is not None:
+            left, right, bottom, top = room
+            target_x = _fit_view(target_x, left, right, VIEW_WIDTH)
+            target_y = _fit_view(target_y, bottom, top, VIEW_HEIGHT)
 
         if snap:
             camera_x, camera_y = target_x, target_y
@@ -389,6 +411,32 @@ class GameWorld:
         if camera_y != self.camera_y:
             self.camera_y = camera_y
             player.set_camera_y(camera_y)
+
+    def player_screen_bounds(self, player):
+        """Where the player's sprite is on screen (for HUD fading)."""
+        half_width = PLAYER_SPRITE_WIDTH / 2
+        return (
+            (player.x - half_width - self.camera_x) * WORLD_ZOOM,
+            (player.y - self.camera_y) * WORLD_ZOOM,
+            (player.x + half_width - self.camera_x) * WORLD_ZOOM,
+            (player.y + PLAYER_SPRITE_HEIGHT - self.camera_y) * WORLD_ZOOM,
+        )
+
+    def _camera_room(self, player):
+        """The map room the player's body is in (None if outside all)."""
+        if self.battle is not None:
+            # The boss arena is one picture: frame the whole image.
+            return (0.0, skull.ARENA_WIDTH, skull.ARENA_BOTTOM, skull.ARENA_TOP)
+        center_y = player.y + PLAYER_HEIGHT / 2
+        rooms = [
+            room
+            for room in self.map_regions
+            if room[0] <= player.x <= room[1] and room[2] <= center_y <= room[3]
+        ]
+        if not rooms:
+            return None
+        # On a shared edge prefer the room the player stands in.
+        return min(rooms, key=lambda room: room[2] > player.y)
 
     # --- hit feel --------------------------------------------------------------
     def add_feedback(self, feedback):
@@ -481,6 +529,7 @@ class GameWorld:
             world_width=self.map_width,
             world_bottom=self.map_bottom,
             world_top=self.map_top,
+            map_regions=self.map_regions,
         )
         if attack_segment is None:
             return

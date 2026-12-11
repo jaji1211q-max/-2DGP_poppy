@@ -34,7 +34,10 @@ from enemy import (
 from gameworld import CAMERA_LOOK_AHEAD, GameWorld
 import hud
 import map_structure
+from sprites import CHARACTER_SCALE, WORLD_ZOOM
 from player import (
+    VIEW_HEIGHT,
+    VIEW_WIDTH,
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
     JEOL_DASH_DISTANCE,
@@ -52,8 +55,36 @@ from player import (
 )
 
 
+def screen_x_for_world_x(world, world_x):
+    return (world_x - world.camera_x) * WORLD_ZOOM
+
+
 def screen_y_for_world_y(world, world_y):
-    return CANVAS_HEIGHT - world_y + world.camera_y
+    return CANVAS_HEIGHT - (world_y - world.camera_y) * WORLD_ZOOM
+
+
+def open_world(x=1300):
+    """A world with the player (and both basic enemies) on the long
+    sewer_02 corridor floor, where there is room to fight and dash."""
+    world = GameWorld()
+    world.initialize()
+    player = world.player
+    player.x = x
+    player.y = player.ground_y = FLOOR_HEIGHT
+    player.is_grounded = True
+    world.enemies = []
+    world.spawn_enemy(ENEMY_MELEE, x + 200, FLOOR_HEIGHT + 1)
+    world.spawn_enemy(ENEMY_RANGED, x + 400, FLOOR_HEIGHT + 1)
+    world.refresh_camera()
+    return world
+
+
+def world_x_for_screen_x(world, screen_x):
+    return screen_x / WORLD_ZOOM + world.camera_x
+
+
+def world_y_for_screen_y(world, screen_y):
+    return (CANVAS_HEIGHT - screen_y) / WORLD_ZOOM + world.camera_y
 
 
 class GameWorldTests(unittest.TestCase):
@@ -127,8 +158,9 @@ class GameWorldTests(unittest.TestCase):
     def test_missile_is_removed_when_it_flies_into_a_wall(self):
         world = GameWorld()
         world.initialize()
+        # The start shaft's right wall, above the corridor next to it.
         _, region_right, region_bottom, region_top = map_structure.MAP_REGIONS[0]
-        y = (region_bottom + region_top) / 2
+        y = region_top - 50
         missile = EnemyMissile(
             region_right - 5,
             y,
@@ -223,21 +255,20 @@ class GameWorldTests(unittest.TestCase):
         world = GameWorld()
         world.initialize()
         player = world.player
+        left, right, bottom, top = map_structure.MAP_REGIONS[0]
 
         self.assertEqual(player.x, map_structure.PLAYER_START_X)
         self.assertEqual(player.y, map_structure.SEWER_01_PLATFORMS[0][2])
         self.assertEqual(player.ground_y, player.y)
         self.assertTrue(player.is_grounded)
-        self.assertGreater(world.camera_y, 0)
-        # The camera looks ahead in the facing direction (right at start).
+        # The start room is narrower than the view, so it is centred; it is
+        # taller, so the view stays inside it vertically.
         self.assertAlmostEqual(
-            player.x - world.camera_x,
-            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
+            world.camera_x,
+            (left + right) / 2 - VIEW_WIDTH / 2,
         )
-        self.assertAlmostEqual(
-            player.y + PLAYER_HEIGHT / 2 - world.camera_y,
-            CANVAS_HEIGHT / 2,
-        )
+        self.assertGreaterEqual(world.camera_y, bottom)
+        self.assertLessEqual(world.camera_y + VIEW_HEIGHT, top)
         world.finalize()
 
     def test_world_keeps_player_centered_and_blocks_map_edge(self):
@@ -245,18 +276,18 @@ class GameWorldTests(unittest.TestCase):
         world.initialize()
         self.assertEqual(world.map_width, map_structure.MAP_WIDTH)
 
-        world.player.x = CANVAS_WIDTH / 2 + 1
+        # The long corridor below the start room.
+        world.player.x = 1000
         world.player.y = FLOOR_HEIGHT
         world.player.ground_y = FLOOR_HEIGHT
         world.player.is_grounded = True
-        world.update(0)
+        world.refresh_camera()
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_d))
         world.update(1.0)
 
-        self.assertGreater(world.camera_x, 0)
         self.assertAlmostEqual(
             world.player.x - world.camera_x,
-            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
+            VIEW_WIDTH / 2 - CAMERA_LOOK_AHEAD,
             delta=10,
         )
 
@@ -269,9 +300,11 @@ class GameWorldTests(unittest.TestCase):
             world.player.x,
             world.map_width - PLAYER_WIDTH / 2,
         )
+        # The camera stops at the map's right edge instead of showing the
+        # empty space beyond it.
         self.assertAlmostEqual(
-            world.player.x - world.camera_x,
-            CANVAS_WIDTH / 2 - CAMERA_LOOK_AHEAD,
+            world.camera_x,
+            world.map_width - VIEW_WIDTH,
         )
         world.finalize()
 
@@ -290,24 +323,23 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.x, 590)
         world.finalize()
 
-    def test_camera_keeps_player_centered_vertically(self):
+    def test_camera_centres_player_vertically_inside_a_tall_room(self):
         world = GameWorld()
         world.initialize()
         player = world.player
+        top = map_structure.MAP_REGIONS[0][3]
+
+        player.y = 600
+        world._update_camera(player)
+        self.assertAlmostEqual(
+            player.y + PLAYER_HEIGHT / 2 - world.camera_y,
+            VIEW_HEIGHT / 2,
+        )
 
         player.y = map_structure.MAP_TOP - 50
         world._update_camera(player)
-        self.assertAlmostEqual(
-            player.y + PLAYER_HEIGHT / 2 - world.camera_y,
-            CANVAS_HEIGHT / 2,
-        )
-
-        player.y = map_structure.MAP_BOTTOM + 400
-        world._update_camera(player)
-        self.assertAlmostEqual(
-            player.y + PLAYER_HEIGHT / 2 - world.camera_y,
-            CANVAS_HEIGHT / 2,
-        )
+        self.assertAlmostEqual(world.camera_y, top - VIEW_HEIGHT)
+        world.finalize()
 
     def test_player_cannot_jump_above_the_map(self):
         world = GameWorld()
@@ -338,11 +370,10 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_melee_enemy_telegraphs_before_damaging_player(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         enemy = world.enemies[0]
-        enemy.x = player.x + 40
+        enemy.x = player.x + 40 * CHARACTER_SCALE
         enemy.attack_cooldown_remaining = 0
 
         world.update(0)
@@ -360,11 +391,10 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_sword_attack_parries_and_stuns_a_melee_enemy(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         enemy = world.enemies[0]
-        enemy.x = player.x + 40
+        enemy.x = player.x + 40 * CHARACTER_SCALE
         enemy.attack_cooldown_remaining = 0
 
         world.update(0)
@@ -389,11 +419,10 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_ranged_enemy_telegraphs_and_fires_a_missile_toward_player(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         enemy = world.enemies[1]
-        enemy.x = player.x + 40
+        enemy.x = player.x + 40 * CHARACTER_SCALE
         enemy.y = player.y
         enemy.attack_cooldown_remaining = 0
 
@@ -452,11 +481,10 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_kang_dot_damages_an_enemy(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         enemy = world.enemies[0]
-        enemy.x = player.x + 40
+        enemy.x = player.x + 40 * CHARACTER_SCALE
         enemy.health = 2
 
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
@@ -480,11 +508,10 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_air_sword_attack_can_hit_a_nearby_enemy(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         enemy = world.enemies[0]
-        enemy.x = player.x + 40
+        enemy.x = player.x + 40 * CHARACTER_SCALE
         player.jump()
 
         world.handle_event(
@@ -503,28 +530,36 @@ class GameWorldTests(unittest.TestCase):
         world = GameWorld()
         world.initialize()
         mouse_x = 100
-        mouse_y = 600
+        screen_mouse_y = 300
 
         world.handle_event(
             SimpleNamespace(
                 type=SDL_MOUSEMOTION,
                 x=mouse_x,
-                y=screen_y_for_world_y(world, mouse_y),
+                y=screen_mouse_y,
             )
         )
-        world.player.x = CANVAS_WIDTH + 100
-        world.update(0)
+        # Moving the camera keeps the cursor on screen, so the world aim
+        # follows the camera.
+        world.player.x = 300
+        world.refresh_camera()
 
-        self.assertEqual(
+        self.assertAlmostEqual(
             world.player.aim_x,
-            mouse_x + world.camera_x,
+            world_x_for_screen_x(world, mouse_x),
         )
-        self.assertEqual(world.player.aim_y, mouse_y)
+        self.assertAlmostEqual(
+            world.player.aim_y,
+            world_y_for_screen_y(world, screen_mouse_y),
+        )
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_1))
-        self.assertEqual(world.targets[-1].x, mouse_x + world.camera_x)
-        self.assertEqual(
+        self.assertAlmostEqual(
+            world.targets[-1].x,
+            world_x_for_screen_x(world, mouse_x),
+        )
+        self.assertAlmostEqual(
             world.targets[-1].y + TARGET_HEIGHT / 2,
-            mouse_y,
+            world_y_for_screen_y(world, screen_mouse_y),
         )
         world.finalize()
 
@@ -542,7 +577,7 @@ class GameWorldTests(unittest.TestCase):
         mouse_y = 1000
         # The mark lands on the world point under the cursor at click time,
         # even though the camera keeps easing while the shot flies.
-        expected_mark = (screen_mouse_x + world.camera_x, mouse_y)
+        expected_mark = (world_x_for_screen_x(world, screen_mouse_x), mouse_y)
 
         world.handle_event(
             SimpleNamespace(
@@ -557,7 +592,8 @@ class GameWorldTests(unittest.TestCase):
             if world.spirit_mark is not None:
                 break
 
-        self.assertEqual(world.spirit_mark, expected_mark)
+        self.assertAlmostEqual(world.spirit_mark[0], expected_mark[0])
+        self.assertAlmostEqual(world.spirit_mark[1], expected_mark[1])
         world.finalize()
 
     def test_all_hud_elements_are_grouped_in_the_bottom_left(self):
@@ -605,7 +641,7 @@ class GameWorldTests(unittest.TestCase):
         world.initialize()
         mouse_x = 420
         screen_mouse_y = 260
-        mouse_y = CANVAS_HEIGHT - screen_mouse_y + world.camera_y
+        mouse_y = world_y_for_screen_y(world, screen_mouse_y)
         initial_target_count = len(world.targets)
 
         world.handle_event(
@@ -621,8 +657,8 @@ class GameWorldTests(unittest.TestCase):
 
         self.assertEqual(len(world.targets), initial_target_count + 1)
         target = world.targets[-1]
-        self.assertEqual(target.x, mouse_x + world.camera_x)
-        self.assertEqual(target.y + TARGET_HEIGHT / 2, mouse_y)
+        self.assertAlmostEqual(target.x, world_x_for_screen_x(world, mouse_x))
+        self.assertAlmostEqual(target.y + TARGET_HEIGHT / 2, mouse_y)
 
         world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=SDLK_1))
         world.handle_event(keydown)
@@ -630,8 +666,7 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_sword_attack_damages_the_front_training_target(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         target = world.targets[0]
         target.x = player.x + 70
@@ -651,8 +686,7 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_possessed_shot_marks_impact_and_jeol_uses_mark_without_cooldown(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         target = world.targets[0]
         world.enemies = []
@@ -669,7 +703,7 @@ class GameWorldTests(unittest.TestCase):
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=int(player.aim_x - world.camera_x),
+                x=screen_x_for_world_x(world, player.aim_x),
                 y=screen_y_for_world_y(world, player.aim_y),
             )
         )
@@ -704,7 +738,10 @@ class GameWorldTests(unittest.TestCase):
         world = GameWorld()
         world.initialize()
         player = world.player
-        player.x = 700
+        # On the sewer_02 corridor, so the dash stays in the map.
+        player.x = 1500
+        player.y = player.ground_y = FLOOR_HEIGHT
+        world.refresh_camera()
         world.update(0)
         mark_position = (950, player.y + PLAYER_HEIGHT / 2)
         world.spirit_mark = mark_position
@@ -718,10 +755,8 @@ class GameWorldTests(unittest.TestCase):
 
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
-        self.assertEqual(
-            (player.x, player.y + PLAYER_HEIGHT / 2),
-            (700 - JEOL_DASH_DISTANCE, mark_position[1]),
-        )
+        self.assertAlmostEqual(player.x, 1500 - JEOL_DASH_DISTANCE)
+        self.assertAlmostEqual(player.y + PLAYER_HEIGHT / 2, mark_position[1])
         self.assertEqual(world.spirit_mark, mark_position)
         self.assertEqual(player.spirit, SPIRIT_START - 1)
 
@@ -736,20 +771,18 @@ class GameWorldTests(unittest.TestCase):
         )
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
 
-        self.assertEqual(
-            (player.x, player.y + PLAYER_HEIGHT / 2),
-            (700, mark_position[1]),
-        )
+        self.assertAlmostEqual(player.x, 1500)
+        self.assertAlmostEqual(player.y + PLAYER_HEIGHT / 2, mark_position[1])
         self.assertEqual(world.spirit_mark, mark_position)
         self.assertEqual(player.jeol_cooldown_remaining, JEOL_COOLDOWN_DURATION)
         world.finalize()
 
     def test_jeol_hits_mark_without_spirit(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         mark_position = (player.x + 200, player.y + PLAYER_HEIGHT / 2)
         world.spirit_mark = mark_position
+        player.aim_x, player.aim_y = player.x + 400, mark_position[1]
         player.spirit = 0
         start_x = player.x
 
@@ -778,7 +811,7 @@ class GameWorldTests(unittest.TestCase):
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=int(player.aim_x - world.camera_x),
+                x=screen_x_for_world_x(world, player.aim_x),
                 y=screen_y_for_world_y(world, player.aim_y),
             )
         )
@@ -807,12 +840,13 @@ class GameWorldTests(unittest.TestCase):
         player.set_camera_y(0)
         player.aim_x = player.x + 80
         player.aim_y = FLOOR_HEIGHT
+        aimed_x = player.aim_x
 
         world.handle_event(
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=int(player.aim_x - world.camera_x),
+                x=screen_x_for_world_x(world, player.aim_x),
                 y=screen_y_for_world_y(world, player.aim_y),
             )
         )
@@ -821,17 +855,18 @@ class GameWorldTests(unittest.TestCase):
             if world.spirit_mark is not None:
                 break
 
-        self.assertEqual(world.spirit_mark, (player.aim_x, FLOOR_HEIGHT))
+        self.assertAlmostEqual(world.spirit_mark[0], aimed_x)
+        self.assertAlmostEqual(world.spirit_mark[1], FLOOR_HEIGHT)
         self.assertGreater(world.spirit_mark[0], player.x)
         self.assertEqual(world.projectiles, [])
         world.finalize()
 
     def test_jeol_hits_only_targets_along_its_dash_and_sword_kills_restore_spirit(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         player.spirit = 4
         start_x = player.x
+        player.aim_x, player.aim_y = start_x + 400, player.y + PLAYER_HEIGHT / 2
         target_on_path = TrainingTarget(start_x + 120, player.y)
         target_off_path = TrainingTarget(start_x + 120, player.y + 300)
         target_on_path.health = 1
@@ -984,22 +1019,27 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_air_sword_attack_hits_all_directions_but_not_outside_its_circle(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         player.jump()
 
         center_x = player.x
         center_y = player.y + PLAYER_HEIGHT / 2
-        target_offset = 60
+        target_offset = 60 * CHARACTER_SCALE
         half_target_height = TARGET_HEIGHT / 2
         world.targets = [
             TrainingTarget(center_x + target_offset, center_y - half_target_height),
             TrainingTarget(center_x - target_offset, center_y - half_target_height),
             TrainingTarget(center_x, center_y + target_offset - half_target_height),
             TrainingTarget(center_x, center_y - target_offset - half_target_height),
-            TrainingTarget(center_x + 120, center_y - half_target_height),
-            TrainingTarget(center_x + 230, center_y - half_target_height),
+            TrainingTarget(
+                center_x + 120 * CHARACTER_SCALE,
+                center_y - half_target_height,
+            ),
+            TrainingTarget(
+                center_x + 230 * CHARACTER_SCALE,
+                center_y - half_target_height,
+            ),
         ]
 
         world.handle_event(
@@ -1018,8 +1058,7 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_gun_click_fires_and_projectile_damages_aimed_target(self):
-        world = GameWorld()
-        world.initialize()
+        world = open_world()
         player = world.player
         target = world.targets[0]
         world.enemies = []
@@ -1034,7 +1073,7 @@ class GameWorldTests(unittest.TestCase):
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,
                 button=SDL_BUTTON_LEFT,
-                x=int(target.x - world.camera_x),
+                x=screen_x_for_world_x(world, target.x),
                 y=screen_y_for_world_y(
                     world,
                     target.y + TARGET_HEIGHT / 2,

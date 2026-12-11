@@ -110,7 +110,9 @@ class SkullBattleTests(unittest.TestCase):
         self.battle.bombs = [bomb]
         self.battle.boss.idle_remaining = 99
 
-        run(self.battle, self.player, 1.2)
+        # Only the floor, so the lob cannot land on a platform on its way.
+        with patch("skull.ARENA_PLATFORMS", skull.ARENA_PLATFORMS[-1:]):
+            run(self.battle, self.player, 1.2)
 
         self.assertEqual(self.battle.bombs, [])
         self.assertLess(self.player.health, 100)
@@ -215,7 +217,7 @@ class SkullWorldTests(unittest.TestCase):
         world = self.make_world()
         player = world.player
         player.x = map_structure.MAP_WIDTH - 10
-        player.y = map_structure.SEWER_03_HORIZONTAL_PLATFORMS[-1][2]
+        player.y = map_structure.SEWER_03_PLATFORMS[-1][2]
         player.ground_y = player.y
 
         world.update(1 / 60)
