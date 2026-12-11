@@ -38,6 +38,7 @@ from player import (
     JEOL_COOLDOWN_DURATION,
     PLAYER_MAX_HEALTH,
     SPIRIT_COST,
+    SPIRIT_MAX,
     WEAPON_GUN,
     WEAPON_SWORD,
     Player,
@@ -252,7 +253,7 @@ class SaveGameTest(GameTestCase):
         loaded = savegame.load_save(self.save_path)
 
         self.assertEqual(loaded["player"]["health"], PLAYER_MAX_HEALTH)
-        self.assertLessEqual(loaded["player"]["spirit"], 5)
+        self.assertLessEqual(loaded["player"]["spirit"], SPIRIT_MAX)
 
 
 class GameDrawTest(GameTestCase):

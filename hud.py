@@ -35,7 +35,6 @@ from player import (
     MADNESS_SAFE_SPIRIT,
     PLAYER_MAX_HEALTH,
     SPIRIT_COST,
-    SPIRIT_MAX,
     WEAPON_GUN,
     WEAPON_SWORD,
 )
@@ -48,9 +47,6 @@ PORTRAIT_BOTTOM = PORTRAIT_CENTER_Y - PORTRAIT_RADIUS
 PORTRAIT_TOP = PORTRAIT_CENTER_Y + PORTRAIT_RADIUS
 PORTRAIT_INNER_RADIUS = PORTRAIT_RADIUS - 3
 
-SPIRIT_PIP_SIZE = 9
-SPIRIT_PIP_SPACING = 13
-SPIRIT_PIP_BOTTOM = PORTRAIT_TOP + 8
 
 # Both bars start just inside the portrait's right edge, as in the sketch.
 BAR_LEFT = PORTRAIT_CENTER_X + PORTRAIT_RADIUS - 2
@@ -95,8 +91,6 @@ MADNESS_COLOR = (226, 38, 44)
 HEALTH_COLOR = (196, 72, 78)
 HATCH_COLOR = (70, 18, 24)
 HEALTH_TRAIL_COLOR = (240, 214, 200)
-SPIRIT_COLOR = (166, 112, 224)
-EMPTY_COLOR = (64, 69, 76)
 SPELL_BACKGROUND = (30, 33, 40)
 SPELL_COOLDOWN_COLOR = (12, 13, 16)
 STANDBY_FRAME_COLOR = (130, 134, 142)
@@ -196,7 +190,7 @@ def hud_bounds():
         AMMO_LEFT + AMMO_WIDTH,
         max(
             SPELL_BOTTOM + ACTIVE_SPELL_SIZE,
-            SPIRIT_PIP_BOTTOM + SPIRIT_PIP_SIZE,
+            PORTRAIT_TOP,
             AMMO_BOTTOM + AMMO_HEIGHT,
         ),
     )
@@ -341,19 +335,6 @@ def _draw_portrait(player):
             PORTRAIT_CENTER_Y,
             radius,
             *FRAME_COLOR,
-        )
-
-
-def _draw_spirit_pips(player):
-    for index in range(SPIRIT_MAX):
-        left = HUD_MARGIN + index * SPIRIT_PIP_SPACING
-        _rect(
-            left,
-            SPIRIT_PIP_BOTTOM,
-            left + SPIRIT_PIP_SIZE,
-            SPIRIT_PIP_BOTTOM + SPIRIT_PIP_SIZE,
-            *(SPIRIT_COLOR if index < player.spirit else EMPTY_COLOR),
-            filled=True,
         )
 
 
@@ -653,7 +634,6 @@ def draw_hud(player, show_cursor=True, has_mark=False):
         _draw_madness_bar(player)
         _draw_health_bar(player)
         _draw_portrait(player)
-        _draw_spirit_pips(player)
     finally:
         _draw_opacity = 1.0
         if translucent:

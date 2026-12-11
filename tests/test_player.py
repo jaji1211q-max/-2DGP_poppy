@@ -224,9 +224,13 @@ class PlayerMovementTests(unittest.TestCase):
         )
         self.assertEqual(self.player.weapon, WEAPON_SWORD)
 
-    def test_spirit_starts_at_three_and_is_capped_at_five(self):
+    def test_spirit_starts_at_nine_and_is_capped_at_fifteen(self):
+        self.assertEqual((SPIRIT_START, SPIRIT_MAX), (9, 15))
         self.assertEqual(self.player.spirit, SPIRIT_START)
-        self.assertEqual(self.player.gain_spirit(5), SPIRIT_MAX - SPIRIT_START)
+        self.assertEqual(
+            self.player.gain_spirit(SPIRIT_MAX),
+            SPIRIT_MAX - SPIRIT_START,
+        )
         self.assertEqual(self.player.spirit, SPIRIT_MAX)
         self.assertTrue(self.player.spend_spirit())
         self.assertEqual(self.player.spirit, SPIRIT_MAX - 1)
