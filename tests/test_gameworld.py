@@ -36,6 +36,11 @@ import hud
 import map_structure
 from sprites import CHARACTER_SCALE, WORLD_ZOOM
 from player import (
+    BOOM_DAMAGE,
+    BOOM_EFFECT_DURATION,
+    BOOM_RADIUS,
+    FULL_RELOAD_DAMAGE_MULTIPLIER,
+    GUN_MAGAZINE_SIZE,
     VIEW_HEIGHT,
     VIEW_WIDTH,
     CANVAS_HEIGHT,
@@ -222,7 +227,9 @@ class GameWorldTests(unittest.TestCase):
 
         # The world itself only paints the background; the HUD is hud.py's.
         self.assertEqual(draw_floor.call_count, 1)
-        draw_hud.assert_called_once_with(world.player, show_cursor=True)
+        draw_hud.assert_called_once_with(
+            world.player, show_cursor=True, has_mark=False
+        )
         self.assertEqual(draw_player.call_count, 1)
         self.assertEqual(draw_combat.call_count, 2)
         world.finalize()
@@ -1173,6 +1180,75 @@ class EnemySpawnKeyTests(unittest.TestCase):
 
         for call in draw_rectangle.call_args_list:
             self.assertNotEqual(call.args[4:7], (232, 63, 67))
+
+
+class GunSpellTests(unittest.TestCase):
+    def test_boom_blows_up_the_mark_and_hurts_everything_near_it(self):
+        world = open_world()
+        player = world.player
+        enemy = world.enemies[0]
+        mark = (enemy.x, enemy.y + 10)
+        world.spirit_mark = mark
+        near = TrainingTarget(mark[0] - 40, mark[1] - 10)
+        far = TrainingTarget(mark[0] - BOOM_RADIUS - 200, mark[1] - 10)
+        world.targets = [near, far]
+        health = enemy.health
+        spirit = player.spirit
+        player.switch_weapon()
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertIsNone(world.spirit_mark)
+        self.assertEqual(near.health, max(TARGET_HEALTH - BOOM_DAMAGE, 0))
+        self.assertEqual(far.health, TARGET_HEALTH)
+        self.assertLess(enemy.health, health)
+        self.assertGreaterEqual(player.spirit, spirit)
+        self.assertEqual(len(world.boom_effects), 1)
+        world.update(BOOM_EFFECT_DURATION + 0.01)
+        self.assertEqual(world.boom_effects, [])
+        world.finalize()
+
+    def test_boom_does_nothing_without_a_mark(self):
+        world = open_world()
+        player = world.player
+        player.switch_weapon()
+        spirit = player.spirit
+
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+
+        self.assertEqual(world.boom_effects, [])
+        self.assertEqual(player.spirit, spirit)
+        world.finalize()
+
+    def test_full_reload_shots_deal_boosted_damage(self):
+        world = open_world()
+        player = world.player
+        world.enemies = []
+        target = world.targets[0]
+        target.x = player.x + 200
+        target.y = player.y
+        player.switch_weapon()
+        player.ammo = 1
+        world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f))
+        self.assertEqual(player.ammo, GUN_MAGAZINE_SIZE)
+
+        world.handle_event(
+            SimpleNamespace(
+                type=SDL_MOUSEBUTTONDOWN,
+                button=SDL_BUTTON_LEFT,
+                x=screen_x_for_world_x(world, target.x),
+                y=screen_y_for_world_y(world, target.y + TARGET_HEIGHT / 2),
+            )
+        )
+        for _ in range(30):
+            world.update(1 / 60)
+            if target.health < TARGET_HEALTH:
+                break
+
+        self.assertAlmostEqual(
+            target.health, TARGET_HEALTH - FULL_RELOAD_DAMAGE_MULTIPLIER
+        )
+        world.finalize()
 
 
 if __name__ == "__main__":

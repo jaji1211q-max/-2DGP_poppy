@@ -25,6 +25,7 @@ from sdl2 import (
 import text
 from player import (
     CANVAS_HEIGHT,
+    FULL_RELOAD_DURATION,
     GUN_MAGAZINE_SIZE,
     GUN_MODE_POSSESSED,
     GUN_RELOAD_DURATION,
@@ -119,7 +120,7 @@ HEALTH_TRAIL_RATE = 6.0
 # so they are shown locked.
 WEAPON_SPELLS = {
     WEAPON_SWORD: (("절", "Q"), ("강", "F")),
-    WEAPON_GUN: (("붐", None), ("풀리로드", None)),
+    WEAPON_GUN: (("붐", "Q"), ("풀리로드", "F")),
 }
 
 # '#' bone, 'o' eye socket, 'n' nose, '.' empty. Row 0 is the top.
@@ -436,11 +437,12 @@ def _draw_health_bar(player):
 
 
 # --- spells -----------------------------------------------------------------
-def spell_states(player, weapon):
+def spell_states(player, weapon, has_mark=False):
     """Return [(name, key, state, ratio)] for the two spells of ``weapon``.
 
     state is one of "ready", "cooldown" (ratio = remaining), "active"
-    (ratio = remaining duration), "no_spirit" or "locked".
+    (ratio = remaining duration), "no_spirit" or "locked". 붐 needs a 창귀
+    mark (``has_mark``) instead of 창귀, and shows "no_spirit" without one.
     """
     states = []
     has_spirit = player.spirit >= SPIRIT_COST
@@ -456,8 +458,17 @@ def spell_states(player, weapon):
             else:
                 # A possessed-shot mark lets 절 dash for free.
                 states.append((name, key, "ready", 0.0))
+        elif name == "붐":
+            states.append(
+                (name, key, "ready" if has_mark else "no_spirit", 0.0)
+            )
         else:
-            ratio = _clamp01(player.kang_time_remaining / KANG_DURATION)
+            if name == "풀리로드":
+                ratio = _clamp01(
+                    player.full_reload_time_remaining / FULL_RELOAD_DURATION
+                )
+            else:
+                ratio = _clamp01(player.kang_time_remaining / KANG_DURATION)
             if ratio > 0:
                 states.append((name, key, "active", ratio))
             elif has_spirit:
@@ -527,16 +538,20 @@ def _draw_spell(left, size, name, key, state, ratio, standby):
                        align=text.ALIGN_RIGHT)
 
 
-def _draw_spells(player):
+def _draw_spells(player, has_mark=False):
     standby_weapon = (
         WEAPON_GUN if player.weapon == WEAPON_SWORD else WEAPON_SWORD
     )
-    for index, spell in enumerate(spell_states(player, player.weapon)):
+    for index, spell in enumerate(
+        spell_states(player, player.weapon, has_mark)
+    ):
         left = ACTIVE_SPELL_LEFT + index * (
             ACTIVE_SPELL_SIZE + ACTIVE_SPELL_GAP
         )
         _draw_spell(left, ACTIVE_SPELL_SIZE, *spell, standby=False)
-    for index, spell in enumerate(spell_states(player, standby_weapon)):
+    for index, spell in enumerate(
+        spell_states(player, standby_weapon, has_mark)
+    ):
         left = STANDBY_SPELL_LEFT + index * (
             STANDBY_SPELL_SIZE + STANDBY_SPELL_GAP
         )
@@ -621,7 +636,7 @@ def _draw_cursor(player):
                        align=text.ALIGN_CENTER, bold=True)
 
 
-def draw_hud(player, show_cursor=True):
+def draw_hud(player, show_cursor=True, has_mark=False):
     """Draw the whole player HUD (bottom-left) and the crosshair."""
     global _draw_opacity
     renderer = getattr(_pico2d_core, "renderer", None)
@@ -632,7 +647,7 @@ def draw_hud(player, show_cursor=True):
     else:
         _draw_opacity = 1.0
     try:
-        _draw_spells(player)
+        _draw_spells(player, has_mark)
         _draw_ammo(player)
         # Bars before the portrait so its frame overlaps their left ends.
         _draw_madness_bar(player)

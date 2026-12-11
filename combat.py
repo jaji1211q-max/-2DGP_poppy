@@ -156,6 +156,7 @@ class Projectile:
         target_y,
         facing_direction,
         is_possessed=False,
+        damage=1.0,
     ):
         direction_x = target_x - x
         direction_y = target_y - y
@@ -170,6 +171,7 @@ class Projectile:
         self.target_x = target_x
         self.target_y = target_y
         self.is_possessed = is_possessed
+        self.damage = damage
         self.has_reached_target = is_possessed and distance == 0
         self.has_hit_target = False
         self.velocity_x = direction_x * PROJECTILE_SPEED / distance

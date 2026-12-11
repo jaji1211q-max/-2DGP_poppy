@@ -12,6 +12,7 @@ from pico2d import (
     SDLK_d,
     SDLK_e,
     SDLK_LEFT,
+    SDLK_f,
     SDLK_q,
     SDLK_RIGHT,
     SDLK_SPACE,
@@ -20,6 +21,10 @@ from pico2d import (
 from combat import TrainingTarget, rectangles_overlap
 from sprites import CHARACTER_SCALE, WORLD_ZOOM
 from player import (
+    FULL_RELOAD_DAMAGE_MULTIPLIER,
+    FULL_RELOAD_DURATION,
+    SPELL_BOOM,
+    SPELL_FULL_RELOAD,
     ATTACK_SPRITE_HEIGHT,
     ATTACK_SPRITE_WIDTH,
     IDLE_SPRITE_HEIGHT,
@@ -346,9 +351,42 @@ class PlayerMovementTests(unittest.TestCase):
         )
         self.send_key(SDL_KEYUP, SDLK_q)
         self.player.switch_weapon()
-        self.assertIsNone(
-            self.player.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q))
+        self.assertEqual(
+            self.player.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_q)),
+            SPELL_BOOM,
         )
+
+    def test_f_requests_full_reload_with_the_gun(self):
+        self.player.switch_weapon()
+        self.assertEqual(
+            self.player.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_f)),
+            SPELL_FULL_RELOAD,
+        )
+
+    def test_full_reload_refills_and_boosts_the_gun_for_a_while(self):
+        self.player.switch_weapon()
+        self.player.ammo = 1
+        self.player.start_reload()
+        spirit = self.player.spirit
+
+        self.assertTrue(self.player.activate_full_reload())
+        self.assertEqual(self.player.ammo, GUN_MAGAZINE_SIZE)
+        self.assertFalse(self.player.is_reloading)
+        self.assertEqual(self.player.spirit, spirit - 1)
+        projectile = self.player.create_gun_projectile()
+        self.assertEqual(projectile.damage, FULL_RELOAD_DAMAGE_MULTIPLIER)
+        # Not again while it is still active.
+        self.assertFalse(self.player.activate_full_reload())
+
+        self.player.update(FULL_RELOAD_DURATION)
+        self.assertEqual(self.player.create_gun_projectile().damage, 1.0)
+
+    def test_full_reload_needs_a_spirit(self):
+        self.player.switch_weapon()
+        self.player.spirit = 0
+        self.player.ammo = 1
+        self.assertFalse(self.player.activate_full_reload())
+        self.assertEqual(self.player.ammo, 1)
 
     def test_ground_sword_attacks_form_a_three_hit_combo(self):
         first = self.player.start_sword_attack()

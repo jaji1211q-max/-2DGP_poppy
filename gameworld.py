@@ -1,12 +1,24 @@
 from math import exp
 import random
 
-from pico2d import SDL_KEYDOWN, SDLK_1, SDLK_2, SDLK_3, draw_rectangle
+from pico2d import (
+    SDL_KEYDOWN,
+    SDLK_1,
+    SDLK_2,
+    SDLK_3,
+    draw_circle,
+    draw_rectangle,
+)
 
 import hud
 import map_structure
 import skull
-from sprites import WORLD_ZOOM, draw_translucent_rectangle, world_zoom
+from sprites import (
+    WORLD_ZOOM,
+    alpha_blending,
+    draw_translucent_rectangle,
+    world_zoom,
+)
 from combat import (
     SPIRIT_MARK_SIZE,
     TARGET_HEIGHT,
@@ -42,6 +54,11 @@ from player import (
     PLAYER_WIDTH,
     VIEW_HEIGHT,
     VIEW_WIDTH,
+    BOOM_DAMAGE,
+    BOOM_EFFECT_DURATION,
+    BOOM_RADIUS,
+    SPELL_BOOM,
+    SPELL_FULL_RELOAD,
     SPELL_JEOL,
     SPELL_KANG,
     WEAPON_GUN,
@@ -62,6 +79,7 @@ FEEDBACK_HIT = (0.05, 4.0, 0.12)
 FEEDBACK_KILL = (0.09, 7.0, 0.2)
 FEEDBACK_PARRY = (0.12, 8.0, 0.22)
 FEEDBACK_JEOL = (0.07, 6.0, 0.18)
+FEEDBACK_BOOM = (0.08, 12.0, 0.3)
 FEEDBACK_PLAYER_HURT = (0.08, 10.0, 0.3)
 
 # Walking into the right end of the last sewer room starts the boss fight.
@@ -87,6 +105,7 @@ class GameWorld:
         self.projectiles = []
         self.enemy_projectiles = []
         self.spirit_mark = None
+        self.boom_effects = []
         self.camera_x = 0
         self.camera_y = 0
         self.battle = None
@@ -198,6 +217,10 @@ class GameWorld:
             self._resolve_jeol(player)
         elif requested_attack == SPELL_KANG:
             player.activate_kang()
+        elif requested_attack == SPELL_BOOM:
+            self._resolve_boom(player)
+        elif requested_attack == SPELL_FULL_RELOAD:
+            player.activate_full_reload()
         elif add_target:
             self._add_training_target(player.aim_x, player.aim_y)
         elif spawn_type is not None:
@@ -263,7 +286,11 @@ class GameWorld:
             self._draw_world(player, camera_x, camera_y)
         if self.battle is not None:
             self.battle.draw_hud(CANVAS_WIDTH, CANVAS_HEIGHT)
-        hud.draw_hud(player, show_cursor=show_cursor)
+        hud.draw_hud(
+            player,
+            show_cursor=show_cursor,
+            has_mark=self.spirit_mark is not None,
+        )
         if self.transition_time is not None:
             half = BOSS_TRANSITION_DURATION / 2
             progress = (
@@ -293,6 +320,7 @@ class GameWorld:
             target.draw(camera_x, camera_y)
         for enemy in self.enemies:
             enemy.draw(camera_x, camera_y)
+        self._draw_boom_effects(camera_x, camera_y)
         if self.spirit_mark is not None:
             mark_x, mark_y = self.spirit_mark
             half_mark = SPIRIT_MARK_SIZE / 2
@@ -461,6 +489,13 @@ class GameWorld:
         self.shake_time_remaining = max(
             0.0, self.shake_time_remaining - delta_time
         )
+        for effect in self.boom_effects:
+            effect[2] += delta_time
+        self.boom_effects = [
+            effect
+            for effect in self.boom_effects
+            if effect[2] < BOOM_EFFECT_DURATION
+        ]
 
     def render_camera(self):
         """Camera position for drawing: the real camera plus screen shake."""
@@ -570,6 +605,46 @@ class GameWorld:
         if hit_something:
             self.add_feedback(FEEDBACK_JEOL)
 
+    def _resolve_boom(self, player):
+        """붐: blow up the 창귀 mark, hurting everything around it."""
+        if self.spirit_mark is None:
+            return False
+        mark_x, mark_y = self.spirit_mark
+        self.spirit_mark = None
+        blast = (mark_x, mark_y, BOOM_RADIUS)
+        for target in self.targets:
+            if target.is_alive and circle_overlaps_rectangle(
+                blast, target.bounds
+            ):
+                target.take_damage(BOOM_DAMAGE)
+        for enemy in list(self.enemies):
+            if enemy.is_alive and circle_overlaps_rectangle(
+                blast, enemy.bounds
+            ):
+                self._damage_enemy(player, enemy, BOOM_DAMAGE)
+        self.boom_effects.append([mark_x, mark_y, 0.0])
+        self.add_feedback(FEEDBACK_BOOM)
+        return True
+
+    def _draw_boom_effects(self, camera_x, camera_y):
+        if not self.boom_effects:
+            return
+        with alpha_blending():
+            for x, y, time in self.boom_effects:
+                progress = min(time / BOOM_EFFECT_DURATION, 1.0)
+                fade = 1.0 - progress
+                radius = BOOM_RADIUS * (0.35 + 0.65 * progress)
+                center_x, center_y = x - camera_x, y - camera_y
+                draw_circle(
+                    center_x, center_y, int(radius * 0.6),
+                    200, 150, 255, int(150 * fade), filled=True,
+                )
+                for offset in (0, 2, 4):
+                    draw_circle(
+                        center_x, center_y, int(radius - offset),
+                        235, 210, 255, int(255 * fade),
+                    )
+
     def spawn_enemy(self, enemy_type, x, y):
         """Put an enemy on the highest platform at or below (x, y).
 
@@ -648,7 +723,7 @@ class GameWorld:
                             projectile.bounds,
                             target.bounds,
                         ):
-                            target.take_damage(1)
+                            target.take_damage(projectile.damage)
                             projectile.has_hit_target = True
                             break
                     if not projectile.has_hit_target:
@@ -660,6 +735,7 @@ class GameWorld:
                                 self._damage_enemy(
                                     self._get_player(),
                                     enemy,
+                                    projectile.damage,
                                 )
                                 projectile.has_hit_target = True
                                 break
@@ -690,7 +766,7 @@ class GameWorld:
                     projectile.bounds,
                     target.bounds,
                 ):
-                    target.take_damage(1)
+                    target.take_damage(projectile.damage)
                     hit_target = True
                     break
             if not hit_target:
@@ -702,6 +778,7 @@ class GameWorld:
                         self._damage_enemy(
                             self._get_player(),
                             enemy,
+                            projectile.damage,
                         )
                         hit_target = True
                         break

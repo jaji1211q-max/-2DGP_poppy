@@ -95,6 +95,19 @@ def world_zoom(zoom=WORLD_ZOOM):
         SDL_RenderSetScale(renderer, 1.0, 1.0)
 
 
+@contextmanager
+def alpha_blending():
+    """Let pico2d's primitives (circles, lines, rectangles) use alpha."""
+    renderer = getattr(_pico2d_core, "renderer", None)
+    if renderer:
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND)
+    try:
+        yield
+    finally:
+        if renderer:
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE)
+
+
 def draw_translucent_rectangle(x1, y1, x2, y2, r, g, b, a):
     """Filled rectangle that really blends with what is under it.
 

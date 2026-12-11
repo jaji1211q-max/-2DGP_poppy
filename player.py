@@ -108,6 +108,14 @@ KANG_DOT_DURATION = 3.0
 KANG_DOT_DAMAGE_PER_SECOND = 0.5
 GUN_MAGAZINE_SIZE = 5
 GUN_RELOAD_DURATION = 1.0
+# 붐: detonates the 창귀 mark left by a possessed shot. Free (the mark
+# already cost a 창귀), but needs a mark.
+BOOM_RADIUS = 110.0
+BOOM_DAMAGE = 2.0
+BOOM_EFFECT_DURATION = 0.35
+# 풀 리로드: spends a 창귀 to refill the gun at once and power up its shots.
+FULL_RELOAD_DURATION = 6.0
+FULL_RELOAD_DAMAGE_MULTIPLIER = 1.5
 PLAYER_MAX_HEALTH = 100
 PLAYER_INVULNERABILITY_DURATION = 0.6
 # While invulnerable after a hit the sprite flashes, then blinks.
@@ -122,6 +130,8 @@ GUN_MODE_NORMAL = "normal"
 GUN_MODE_POSSESSED = "possessed"
 SPELL_JEOL = "jeol"
 SPELL_KANG = "kang"
+SPELL_BOOM = "boom"
+SPELL_FULL_RELOAD = "full_reload"
 
 
 class Player:
@@ -156,6 +166,7 @@ class Player:
         self.jeol_trail_time_remaining = 0.0
         self.jeol_effect = None
         self.kang_time_remaining = 0.0
+        self.full_reload_time_remaining = 0.0
         self.ammo = GUN_MAGAZINE_SIZE
         self.is_reloading = False
         self.reload_time_remaining = 0.0
@@ -223,18 +234,18 @@ class Player:
                 self.start_reload()
             elif event.key == SDLK_e and not was_pressed:
                 self.toggle_gun_mode()
-            elif (
-                event.key == SDLK_f
-                and not was_pressed
-                and self.weapon == WEAPON_SWORD
-            ):
-                return SPELL_KANG
-            elif (
-                event.key == SDLK_q
-                and not was_pressed
-                and self.weapon == WEAPON_SWORD
-            ):
-                return SPELL_JEOL
+            elif event.key == SDLK_f and not was_pressed:
+                # F: 강 with the sword, 풀 리로드 with the gun.
+                return (
+                    SPELL_KANG
+                    if self.weapon == WEAPON_SWORD
+                    else SPELL_FULL_RELOAD
+                )
+            elif event.key == SDLK_q and not was_pressed:
+                # Q: 절 with the sword, 붐 with the gun.
+                return (
+                    SPELL_JEOL if self.weapon == WEAPON_SWORD else SPELL_BOOM
+                )
         elif event.type == SDL_KEYUP:
             self.pressed_keys.discard(event.key)
         elif event.type == SDL_MOUSEMOTION:
@@ -297,6 +308,28 @@ class Player:
 
         self.kang_time_remaining = KANG_DURATION
         return True
+
+    def activate_full_reload(self):
+        """풀 리로드: refill the magazine now and boost gun damage."""
+        if (
+            self.weapon != WEAPON_GUN
+            or self.full_reload_time_remaining > 0
+        ):
+            return False
+        if not self.spend_spirit(SPIRIT_COST):
+            return False
+
+        self.ammo = GUN_MAGAZINE_SIZE
+        self.is_reloading = False
+        self.reload_time_remaining = 0.0
+        self.full_reload_time_remaining = FULL_RELOAD_DURATION
+        return True
+
+    @property
+    def gun_damage(self):
+        if self.full_reload_time_remaining > 0:
+            return FULL_RELOAD_DAMAGE_MULTIPLIER
+        return 1.0
 
     def start_jeol(
         self,
@@ -603,6 +636,7 @@ class Player:
             self.aim_y,
             self.facing_direction,
             is_possessed=is_possessed,
+            damage=self.gun_damage,
         )
         if self.ammo == 0:
             self.start_reload()
@@ -929,6 +963,10 @@ class Player:
         self.kang_time_remaining = max(
             0.0,
             self.kang_time_remaining - delta_time,
+        )
+        self.full_reload_time_remaining = max(
+            0.0,
+            self.full_reload_time_remaining - delta_time,
         )
         self.jeol_trail_time_remaining = max(
             0.0,

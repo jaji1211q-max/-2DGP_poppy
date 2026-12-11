@@ -301,11 +301,20 @@ class SpellSlotTest(unittest.TestCase):
         self.assertEqual(hud.spell_states(player, WEAPON_SWORD)[1][2],
                          "active")
 
-    def test_unimplemented_gun_spells_are_locked(self):
-        states = hud.spell_states(Player(), WEAPON_GUN)
+    def test_gun_spells_show_mark_and_full_reload_state(self):
+        player = Player()
+        states = hud.spell_states(player, WEAPON_GUN)
+        self.assertEqual(
+            [(name, key, state) for name, key, state, _ in states],
+            [("붐", "Q", "no_spirit"), ("풀리로드", "F", "ready")],
+        )
 
-        self.assertEqual([state for _, _, state, _ in states],
-                         ["locked", "locked"])
+        player.switch_weapon()
+        player.activate_full_reload()
+        states = hud.spell_states(player, WEAPON_GUN, has_mark=True)
+        self.assertEqual(
+            [state for _, _, state, _ in states], ["ready", "active"]
+        )
 
 
 if __name__ == "__main__":
