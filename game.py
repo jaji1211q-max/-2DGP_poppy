@@ -39,6 +39,7 @@ STATE_PAUSED = "paused"
 STATE_GAME_OVER = "game_over"
 
 ACTION_NEW_GAME = "new_game"
+ACTION_TUTORIAL = "tutorial"
 ACTION_CONTINUE = "continue"
 ACTION_RESUME = "resume"
 ACTION_SAVE = "save"
@@ -295,6 +296,10 @@ class Game:
             if delta_time <= 0:
                 return
         self.world.update(delta_time)
+        if self.in_tutorial and self.world.tutorial.finished:
+            if self.fade_phase != FADE_OUT:
+                self.fade_to(self.open_title)
+            return
         in_boss_battle = (
             self.world.battle is not None
             and self.world.transition_time is None
@@ -346,8 +351,16 @@ class Game:
         self.fade_action = action
 
     def perform(self, action):
-        if action == ACTION_NEW_GAME or action == ACTION_RESTART:
+        if action == ACTION_NEW_GAME:
             self.fade_to(self.start_new_game)
+        elif action == ACTION_RESTART:
+            self.fade_to(
+                self.start_tutorial
+                if self.in_tutorial
+                else self.start_new_game
+            )
+        elif action == ACTION_TUTORIAL:
+            self.fade_to(self.start_tutorial)
         elif action in (ACTION_CONTINUE, ACTION_LOAD):
             if self.has_save():
                 self.fade_to(self.load)
@@ -377,6 +390,7 @@ class Game:
             [
                 ("새 게임", ACTION_NEW_GAME, True),
                 ("이어하기", ACTION_CONTINUE, self.has_save()),
+                ("튜토리얼", ACTION_TUTORIAL, True),
                 ("게임 종료", ACTION_QUIT, True),
             ],
             CANVAS_WIDTH / 2,
@@ -398,6 +412,20 @@ class Game:
             self.world.finalize()
         self.world.initialize()
         self._enter_play()
+
+    def start_tutorial(self):
+        _finish_preloading()
+        if self.world_started:
+            self.world.finalize()
+        self.world.initialize(tutorial=True)
+        self._enter_play()
+
+    @property
+    def in_tutorial(self):
+        return (
+            self.world_started
+            and getattr(self.world, "tutorial", None) is not None
+        )
 
     def load(self):
         data = savegame.load_save(self.save_path)
@@ -434,7 +462,8 @@ class Game:
         self.menu = Menu(
             [
                 ("계속하기", ACTION_RESUME, True),
-                ("저장하기", ACTION_SAVE, True),
+                # The tutorial room is not part of the story; no saving.
+                ("저장하기", ACTION_SAVE, not self.in_tutorial),
                 ("불러오기", ACTION_LOAD, self.has_save()),
                 ("타이틀로", ACTION_TITLE, True),
                 ("게임 종료", ACTION_QUIT, True),

@@ -26,6 +26,7 @@ from game import (
     ACTION_LOAD,
     ACTION_QUIT,
     ACTION_SAVE,
+    ACTION_TUTORIAL,
     GAME_OVER_FADE_DURATION,
     STATE_GAME_OVER,
     STATE_PAUSED,
@@ -96,10 +97,37 @@ class TitleScreenTest(GameTestCase):
     def test_keyboard_skips_disabled_items(self):
         self.game.handle_event(key(SDLK_DOWN))
 
-        self.assertEqual(self.actions()[self.game.menu.selected], ACTION_QUIT)
+        self.assertEqual(
+            self.actions()[self.game.menu.selected], ACTION_TUTORIAL
+        )
+
+    def test_tutorial_menu_item_opens_the_tutorial_room(self):
+        self.game.handle_event(key(SDLK_DOWN))
+        self.game.handle_event(key(SDLK_RETURN))
+        self.finish_fade()
+
+        self.assertEqual(self.game.state, STATE_PLAYING)
+        self.assertTrue(self.game.in_tutorial)
+        self.assertIsNotNone(self.game.world.tutorial)
+        self.assertEqual(self.game.world.enemies, [])
+
+    def test_tutorial_cannot_be_saved(self):
+        self.game.start_tutorial()
+        self.game.pause()
+
+        labels = {action: enabled for _, action, enabled in self.game.menu.items}
+        self.assertFalse(labels[ACTION_SAVE])
+
+    def test_finishing_the_tutorial_returns_to_the_title(self):
+        self.game.start_tutorial()
+        self.game.world.tutorial.finished = True
+        self.game.update(1 / 60)
+        self.finish_fade()
+
+        self.assertEqual(self.game.state, STATE_TITLE)
 
     def test_clicking_quit_requests_quit(self):
-        left, bottom, right, top = self.game.menu.item_bounds(2)
+        left, bottom, right, top = self.game.menu.item_bounds(3)
         self.game.handle_event(
             SimpleNamespace(
                 type=SDL_MOUSEBUTTONDOWN,

@@ -1,5 +1,6 @@
 from math import exp
 import random
+from collections import Counter
 
 from pico2d import (
     SDL_KEYDOWN,
@@ -12,6 +13,7 @@ from pico2d import (
 
 import hud
 import map_structure
+import tutorial_map
 import skull
 from sprites import (
     WORLD_ZOOM,
@@ -19,6 +21,7 @@ from sprites import (
     draw_translucent_rectangle,
     world_zoom,
 )
+from tutorial import Tutorial
 from combat import (
     SPIRIT_MARK_SIZE,
     TARGET_HEIGHT,
@@ -106,6 +109,9 @@ class GameWorld:
         self.enemy_projectiles = []
         self.spirit_mark = None
         self.boom_effects = []
+        self.stage = map_structure
+        self.tutorial = None
+        self.stats = Counter()
         self.camera_x = 0
         self.camera_y = 0
         self.battle = None
@@ -125,59 +131,66 @@ class GameWorld:
     def map_width(self):
         if self.battle is not None:
             return skull.ARENA_WIDTH
-        return map_structure.MAP_WIDTH
+        return self.stage.MAP_WIDTH
 
     @property
     def map_platforms(self):
         if self.battle is not None:
             return skull.ARENA_PLATFORMS
-        return map_structure.MAP_PLATFORMS
+        return self.stage.MAP_PLATFORMS
 
     @property
     def map_regions(self):
         if self.battle is not None:
             return skull.ARENA_REGIONS
-        return map_structure.MAP_REGIONS
+        return self.stage.MAP_REGIONS
 
     @property
     def map_top(self):
         if self.battle is not None:
             return skull.ARENA_TOP
-        return map_structure.MAP_TOP
+        return self.stage.MAP_TOP
 
     @property
     def map_bottom(self):
         if self.battle is not None:
             return skull.ARENA_BOTTOM
-        return map_structure.MAP_BOTTOM
+        return self.stage.MAP_BOTTOM
 
-    def initialize(self):
+    def initialize(self, tutorial=False):
+        """Start the sewer stage, or the tutorial room when ``tutorial``."""
+        self.stage = tutorial_map if tutorial else map_structure
+        self.tutorial = Tutorial() if tutorial else None
+        self.stats = Counter()
         self.player = Player()
-        self.player.x = map_structure.PLAYER_START_X
-        self.player.y = map_structure.PLAYER_START_Y
-        self.player.ground_y = map_structure.PLAYER_START_Y
-        self.targets = [
-            TrainingTarget(
-                map_structure.TRAINING_TARGET_START_X,
-                map_structure.TRAINING_TARGET_START_Y,
-            )
-        ]
+        self.player.x = self.stage.PLAYER_START_X
+        self.player.y = self.stage.PLAYER_START_Y
+        self.player.ground_y = self.stage.PLAYER_START_Y
+        self.targets = []
         self.enemies = []
         self.projectiles = []
         self.enemy_projectiles = []
         self.spirit_mark = None
+        self.boom_effects = []
         self.battle = None
         self.transition_time = None
-        self.spawn_enemy(
-            ENEMY_MELEE,
-            map_structure.MELEE_ENEMY_START_X,
-            map_structure.MELEE_ENEMY_START_Y,
-        )
-        self.spawn_enemy(
-            ENEMY_RANGED,
-            map_structure.RANGED_ENEMY_START_X,
-            map_structure.RANGED_ENEMY_START_Y,
-        )
+        if not tutorial:
+            self.targets.append(
+                TrainingTarget(
+                    map_structure.TRAINING_TARGET_START_X,
+                    map_structure.TRAINING_TARGET_START_Y,
+                )
+            )
+            self.spawn_enemy(
+                ENEMY_MELEE,
+                map_structure.MELEE_ENEMY_START_X,
+                map_structure.MELEE_ENEMY_START_Y,
+            )
+            self.spawn_enemy(
+                ENEMY_RANGED,
+                map_structure.RANGED_ENEMY_START_X,
+                map_structure.RANGED_ENEMY_START_Y,
+            )
         self.camera_x = 0
         self.camera_y = 0
         self.hitstop_request = 0.0
@@ -194,6 +207,10 @@ class GameWorld:
 
     def handle_event(self, event):
         player = self._get_player()
+        if self.tutorial is not None and self.tutorial.handle_event(
+            self, event
+        ):
+            return
         is_new_key_press = (
             event.type == SDL_KEYDOWN
             and event.key not in player.pressed_keys
@@ -227,6 +244,11 @@ class GameWorld:
             self.spawn_enemy(spawn_type, player.aim_x, player.aim_y)
 
     def update(self, delta_time):
+        self._update_world(delta_time)
+        if self.tutorial is not None and self.player is not None:
+            self.tutorial.update(self, delta_time)
+
+    def _update_world(self, delta_time):
         player = self._get_player()
         if self.transition_time is not None:
             self._update_transition(delta_time)
@@ -291,6 +313,8 @@ class GameWorld:
             show_cursor=show_cursor,
             has_mark=self.spirit_mark is not None,
         )
+        if self.tutorial is not None:
+            self.tutorial.draw(self)
         if self.transition_time is not None:
             half = BOSS_TRANSITION_DURATION / 2
             progress = (
@@ -315,7 +339,7 @@ class GameWorld:
             skull.draw_arena(camera_x, camera_y)
             self.battle.draw_ground(camera_x, camera_y)
         else:
-            map_structure.draw(camera_x, camera_y)
+            self.stage.draw(camera_x, camera_y)
         for target in self.targets:
             target.draw(camera_x, camera_y)
         for enemy in self.enemies:
@@ -354,6 +378,8 @@ class GameWorld:
 
     # --- boss fight ----------------------------------------------------------
     def _reached_boss_gate(self, player):
+        if self.tutorial is not None:
+            return False
         return (
             player.x >= map_structure.MAP_WIDTH - BOSS_GATE_MARGIN
             and player.y < map_structure.SEWER_03_HORIZONTAL_TOP
@@ -455,6 +481,9 @@ class GameWorld:
         if self.battle is not None:
             # The boss arena is one picture: frame the whole image.
             return (0.0, skull.ARENA_WIDTH, skull.ARENA_BOTTOM, skull.ARENA_TOP)
+        camera_bounds = getattr(self.stage, "CAMERA_BOUNDS", None)
+        if camera_bounds is not None:
+            return camera_bounds
         center_y = player.y + PLAYER_HEIGHT / 2
         rooms = [
             room
@@ -552,6 +581,10 @@ class GameWorld:
             player.sword_attack_circle,
         ):
             parried = True
+        if hit_something:
+            self.stats["sword_hits"] += 1
+            if player.kang_time_remaining > 0:
+                self.stats["kang_hits"] += 1
         if parried:
             self.add_feedback(FEEDBACK_PARRY)
         elif hit_something:
@@ -603,6 +636,7 @@ class GameWorld:
                 if self._damage_enemy(player, enemy):
                     player.jeol_cooldown_remaining = 0.0
         if hit_something:
+            self.stats["jeol_hits"] += 1
             self.add_feedback(FEEDBACK_JEOL)
 
     def _resolve_boom(self, player):
@@ -612,16 +646,21 @@ class GameWorld:
         mark_x, mark_y = self.spirit_mark
         self.spirit_mark = None
         blast = (mark_x, mark_y, BOOM_RADIUS)
+        hits = 0
         for target in self.targets:
             if target.is_alive and circle_overlaps_rectangle(
                 blast, target.bounds
             ):
                 target.take_damage(BOOM_DAMAGE)
+                hits += 1
         for enemy in list(self.enemies):
             if enemy.is_alive and circle_overlaps_rectangle(
                 blast, enemy.bounds
             ):
                 self._damage_enemy(player, enemy, BOOM_DAMAGE)
+                hits += 1
+        if hits:
+            self.stats["boom_hits"] += 1
         self.boom_effects.append([mark_x, mark_y, 0.0])
         self.add_feedback(FEEDBACK_BOOM)
         return True
@@ -679,6 +718,7 @@ class GameWorld:
         return None
 
     def _add_training_target(self, mouse_x, mouse_y):
+        self.stats["dummies_spawned"] += 1
         self.targets.append(
             TrainingTarget(mouse_x, mouse_y - TARGET_HEIGHT / 2)
         )
@@ -697,6 +737,7 @@ class GameWorld:
         )
         target_defeated = target.take_damage(damage)
         if target_defeated:
+            self.stats["dummies_killed"] += 1
             player.gain_spirit()
         elif player.kang_time_remaining > 0:
             target.apply_damage_over_time(
@@ -767,6 +808,7 @@ class GameWorld:
                     target.bounds,
                 ):
                     target.take_damage(projectile.damage)
+                    self.stats["gun_hits"] += 1
                     hit_target = True
                     break
             if not hit_target:
@@ -780,6 +822,7 @@ class GameWorld:
                             enemy,
                             projectile.damage,
                         )
+                        self.stats["gun_hits"] += 1
                         hit_target = True
                         break
 
@@ -825,6 +868,7 @@ class GameWorld:
         return False
 
     def _place_spirit_mark(self, x, y):
+        self.stats["marks_placed"] += 1
         self.spirit_mark = (
             min(max(x, 0), self.map_width),
             min(max(y, self.map_bottom), self.map_top),
