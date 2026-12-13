@@ -56,7 +56,7 @@ Pico2D 창, 입력 이벤트, 업데이트/그리기 루프와 종료 처리를 
 만들어집니다. Python, Pico2D, SDL2 DLL, 게임 에셋이 모두 들어 있어서 다른
 Windows PC에서도 이 파일만 실행하면 됩니다. 저장 파일(`savegame.json`)은
 exe와 같은 폴더에 생기고, 오류로 꺼지면 같은 폴더에 `crash.log`가 남습니다.
-한글 글꼴은 Windows 기본 글꼴인 맑은 고딕을 쓰며, `assets/fonts/main.ttf`
+한글 글꼴은 Windows 기본 글꼴인 맑은 고딕을 쓰며, `core/assets/fonts/main.ttf`
 (굵게: `main_bold.ttf`)를 넣으면 그 글꼴을 함께 묶어 우선 사용합니다.
 
 ## 폴더 구조
@@ -67,7 +67,7 @@ exe와 같은 폴더에 생기고, 오류로 꺼지면 같은 폴더에 `crash.l
 | `maps/` | 맵: 하수도 스테이지와 적 배치(`map_structure`), 튜토리얼 방(`tutorial_map`), 스컬 아레나(`skull_arena`) |
 | `enemies/` | 적: 근접·원거리 적(`enemy`), 보스 스컬(`skull`)과 스프라이트 데이터 |
 | `player/` | 주인공: 이동·무기·요술·창귀·착란(`player`) |
-| `assets/` | 이미지와 글꼴 |
+| `*/assets/` | 각 폴더가 쓰는 리소스: `player/assets`(주인공 스프라이트), `enemies/assets`(적·보스 스프라이트), `maps/assets`(맵 이미지), `core/assets/fonts`(선택 글꼴). `source`, `skull_source`는 원본 그림이라 게임과 exe에는 들어가지 않습니다 |
 | `tests/` | 단위 테스트 (`python -m unittest discover -s tests`) |
 
 ## 보스전: 스컬
@@ -84,6 +84,6 @@ exe와 같은 폴더에 생기고, 오류로 꺼지면 같은 폴더에 `crash.l
   강화 폭탄, 에너지 투사체, 큰 피해의 드릴 돌진, 뇌 드론 소환(파괴 시 창귀 +2).
   자폭병 소환은 유지됩니다.
 
-보스 스프라이트 원본은 `assets/skull_source/`에 있고,
-`python tools/build_skull_sprites.py`(Pillow 필요)로 `assets/skull/`의 프레임
+보스 스프라이트 원본은 `enemies/assets/skull_source/`에 있고,
+`python tools/build_skull_sprites.py`(Pillow 필요)로 `enemies/assets/skull/`의 프레임
 스트립과 `enemies/skull_sprite_data.py`를 다시 만들 수 있습니다.

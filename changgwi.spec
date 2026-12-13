@@ -8,13 +8,14 @@ import sdl2dll
 ROOT = Path(SPECPATH)
 SDL_DLL_DIR = Path(sdl2dll.get_dllpath())
 
-# Game assets, without the raw boss sprite sheets (only the build tool uses
-# those).
+# Each package's assets folder, without original art ("source",
+# "skull_source": only the sprite build tool reads those).
 datas = []
-for path in (ROOT / "assets").rglob("*"):
-    if path.is_file() and "skull_source" not in path.parts:
-        target = path.parent.relative_to(ROOT).as_posix()
-        datas.append((str(path), target))
+for package in ("core", "maps", "enemies", "player"):
+    for path in (ROOT / package / "assets").rglob("*"):
+        if path.is_file() and not {"source", "skull_source"} & set(path.parts):
+            target = path.parent.relative_to(ROOT).as_posix()
+            datas.append((str(path), target))
 
 # SDL2 and its image/font/mixer libraries, where pysdl2-dll looks for them.
 binaries = [

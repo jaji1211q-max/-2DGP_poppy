@@ -18,4 +18,15 @@ else:
     RESOURCE_ROOT = SOURCE_ROOT
     DATA_ROOT = SOURCE_ROOT
 
-ASSET_DIRECTORY = RESOURCE_ROOT / "assets"
+
+
+def package_assets(package):
+    """The ``assets`` folder of a game package (core, maps, enemies, player)."""
+    return RESOURCE_ROOT / package / "assets"
+
+
+# Each package keeps the files it uses in its own assets folder.
+PLAYER_ASSETS = package_assets("player")
+ENEMY_ASSETS = package_assets("enemies")
+MAP_ASSETS = package_assets("maps")
+CORE_ASSETS = package_assets("core")

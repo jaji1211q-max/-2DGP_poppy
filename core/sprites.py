@@ -17,7 +17,9 @@ from sdl2 import (
 import core.paths as paths
 
 
-ASSET_DIRECTORY = paths.ASSET_DIRECTORY
+# Sprite names are looked up in these folders in order, so the game code
+# only names the file ("run.png", "skull/boss_idle.png").
+ASSET_DIRECTORIES = (paths.PLAYER_ASSETS, paths.ENEMY_ASSETS, paths.MAP_ASSETS)
 ANIMATION_SPEED_MULTIPLIER = 0.5
 # Scale of the game (산나비 style: a big world, a small character).
 # WORLD_ZOOM: on-screen pixels per world unit, so the map (and its rooms)
@@ -35,25 +37,42 @@ _IMAGES = {}
 def _get_image(filename):
     image = _IMAGES.get(filename)
     if image is None:
-        image = load_image(str(ASSET_DIRECTORY / filename))
+        image = load_image(str(asset_path(filename)))
         _IMAGES[filename] = image
     return image
 
 
-# Folders whose images the game draws (assets/skull_source is art input only).
-PRELOAD_DIRECTORIES = ("", "skull")
+def asset_path(filename):
+    """Where the sprite ``filename`` lives (its package's assets folder)."""
+    for directory in ASSET_DIRECTORIES:
+        path = directory / filename
+        if path.exists():
+            return path
+    return ASSET_DIRECTORIES[0] / filename
+
+
+# Folders whose images the game draws, as (assets folder, subfolder). The
+# "source" folders hold original art only and are not loaded.
+PRELOAD_DIRECTORIES = (
+    (paths.PLAYER_ASSETS, ""),
+    (paths.ENEMY_ASSETS, ""),
+    (paths.ENEMY_ASSETS, "skull"),
+)
+# Single images to preload from folders that also hold unused art.
+PRELOAD_FILES = ("skull_map.png",)
 
 
 def asset_filenames():
     """Every image the game may draw, as names accepted by get_image()."""
     names = []
-    for folder in PRELOAD_DIRECTORIES:
-        directory = ASSET_DIRECTORY / folder
+    for root, folder in PRELOAD_DIRECTORIES:
+        directory = root / folder
         if directory.is_dir():
             names.extend(
                 (Path(folder) / path.name).as_posix()
                 for path in sorted(directory.glob("*.png"))
             )
+    names.extend(PRELOAD_FILES)
     return names
 
 

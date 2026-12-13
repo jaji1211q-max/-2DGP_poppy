@@ -5,9 +5,9 @@ it):
 
     python tools/build_skull_sprites.py
 
-Input:  assets/skull_source/*.webp    (the original AI-generated sheets)
-Output: assets/skull/*.png            (one horizontal strip per animation)
-        enemies/skull_sprite_data.py  (frame counts, cell sizes, pivots)
+Input:  enemies/assets/skull_source/*.webp (the original AI-generated sheets)
+Output: enemies/assets/skull/*.png       (one horizontal strip per animation)
+        enemies/skull_sprite_data.py       (frame counts, cell sizes, pivots)
 
 The source sheets are not laid out on an even grid and their effects
 (poison floors, dash trails, thrown bombs) spill into neighbouring frames,
@@ -22,8 +22,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "assets" / "skull_source"
-OUTPUT = ROOT / "assets" / "skull"
+SOURCE = ROOT / "enemies" / "assets" / "skull_source"
+OUTPUT = ROOT / "enemies" / "assets" / "skull"
 DATA_FILE = ROOT / "enemies" / "skull_sprite_data.py"
 
 # Boss body height (pixels) every boss animation is normalised to.

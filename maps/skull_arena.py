@@ -5,7 +5,7 @@ from core.sprites import get_image
 # skull_map.png, measured in image pixels like the sewer maps.
 # 0.7 keeps every platform within one jump of the one below it.
 ARENA_SCALE = 0.7
-ARENA_IMAGE = "skull/skull_map.png"
+ARENA_IMAGE = "skull_map.png"
 ARENA_IMAGE_WIDTH = 2172
 ARENA_IMAGE_HEIGHT = 724
 ARENA_WIDTH = ARENA_IMAGE_WIDTH * ARENA_SCALE

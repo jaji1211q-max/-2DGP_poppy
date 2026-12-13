@@ -15,7 +15,7 @@ from sdl2 import SDL_Color, SDL_CreateTextureFromSurface, SDL_FreeSurface
 from sdl2.sdlttf import TTF_RenderUTF8_Blended, TTF_SizeUTF8
 import core.paths as paths
 
-ASSET_FONT_DIRECTORY = paths.ASSET_DIRECTORY / "fonts"
+ASSET_FONT_DIRECTORY = paths.CORE_ASSETS / "fonts"
 SYSTEM_FONT_DIRECTORY = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
 FONT_CANDIDATES = {
     False: ("main.ttf", "malgun.ttf"),
