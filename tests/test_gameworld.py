@@ -34,6 +34,7 @@ from enemy import (
 from gameworld import CAMERA_LOOK_AHEAD, GameWorld
 import hud
 import map_structure
+import tutorial_map
 from sprites import CHARACTER_SCALE, WORLD_ZOOM
 from player import (
     BOOM_DAMAGE,
@@ -80,6 +81,7 @@ def open_world(x=1300):
     world.enemies = []
     world.spawn_enemy(ENEMY_MELEE, x + 200, FLOOR_HEIGHT + 1)
     world.spawn_enemy(ENEMY_RANGED, x + 400, FLOOR_HEIGHT + 1)
+    world.targets = [TrainingTarget(x + 300, FLOOR_HEIGHT)]
     world.refresh_camera()
     return world
 
@@ -231,7 +233,8 @@ class GameWorldTests(unittest.TestCase):
             world.player, show_cursor=True, has_mark=False
         )
         self.assertEqual(draw_player.call_count, 1)
-        self.assertEqual(draw_combat.call_count, 2)
+        # No training dummy in the main game.
+        self.assertEqual(draw_combat.call_count, 0)
         world.finalize()
         self.assertIsNone(world.player)
 
@@ -365,14 +368,16 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.vertical_velocity, 0)
         world.finalize()
 
-    def test_world_spawns_one_melee_enemy_and_one_ranged_enemy(self):
+    def test_world_places_the_stage_enemies_and_no_dummy(self):
         world = GameWorld()
         world.initialize()
 
         self.assertEqual(
             [enemy.enemy_type for enemy in world.enemies],
-            [ENEMY_MELEE, ENEMY_RANGED],
+            [spawn[0] for spawn in map_structure.ENEMY_SPAWNS],
         )
+        self.assertGreater(len(world.enemies), 10)
+        self.assertEqual(world.targets, [])
         self.assertEqual(world.player.health, 100)
         world.finalize()
 
@@ -534,8 +539,9 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_mouse_aim_tracks_camera_and_dummy_uses_world_position(self):
+        # Spawning dummies with 1 is a tutorial-only key.
         world = GameWorld()
-        world.initialize()
+        world.initialize(tutorial=True)
         mouse_x = 100
         screen_mouse_y = 300
 
@@ -644,8 +650,9 @@ class GameWorldTests(unittest.TestCase):
         world.finalize()
 
     def test_one_adds_training_dummy_at_mouse_position_once_per_press(self):
+        # Spawning dummies with 1 is a tutorial-only key.
         world = GameWorld()
-        world.initialize()
+        world.initialize(tutorial=True)
         mouse_x = 420
         screen_mouse_y = 260
         mouse_y = world_y_for_screen_y(world, screen_mouse_y)
@@ -1105,6 +1112,11 @@ class EnemySpawnKeyTests(unittest.TestCase):
         world.initialize()
         return world
 
+    def make_tutorial(self):
+        world = GameWorld()
+        world.initialize(tutorial=True)
+        return world
+
     def aim_at(self, world, x, y):
         world.player.aim_x = x
         world.player.aim_y = y
@@ -1112,8 +1124,8 @@ class EnemySpawnKeyTests(unittest.TestCase):
     def test_key_2_spawns_melee_and_key_3_spawns_ranged_on_platform_below(
         self,
     ):
-        world = self.make_world()
-        left, right, surface_y = map_structure.SEWER_02_PLATFORMS[3]
+        world = self.make_tutorial()
+        left, right, surface_y = tutorial_map.MAP_PLATFORMS[0]
         middle = (left + right) / 2
         count = len(world.enemies)
 
@@ -1131,7 +1143,7 @@ class EnemySpawnKeyTests(unittest.TestCase):
         world.finalize()
 
     def test_holding_the_spawn_key_spawns_only_once(self):
-        world = self.make_world()
+        world = self.make_tutorial()
         count = len(world.enemies)
         keydown = SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_2)
 
@@ -1154,20 +1166,22 @@ class EnemySpawnKeyTests(unittest.TestCase):
         self.assertEqual(enemy.y, surface_y)
         world.finalize()
 
-    def test_spawn_keys_also_work_in_the_boss_arena(self):
+    def test_spawn_keys_do_nothing_in_the_main_game(self):
         world = self.make_world()
+        enemies = len(world.enemies)
+        self.aim_at(world, world.player.x + 100, world.player.y + 100)
+
+        for code in (SDLK_1, SDLK_2, SDLK_3):
+            world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=code))
+            world.handle_event(SimpleNamespace(type=SDL_KEYUP, key=code))
+
+        self.assertEqual(len(world.enemies), enemies)
+        self.assertEqual(world.targets, [])
+
         world.start_boss_battle()
-        self.aim_at(world, 300, 400)
-
+        boss_enemies = len(world.enemies)
         world.handle_event(SimpleNamespace(type=SDL_KEYDOWN, key=SDLK_3))
-        world.update(1 / 60)
-
-        self.assertTrue(
-            any(
-                getattr(enemy, "enemy_type", None) == ENEMY_RANGED
-                for enemy in world.enemies
-            )
-        )
+        self.assertEqual(len(world.enemies), boss_enemies)
         world.finalize()
 
     def test_enemy_windup_does_not_draw_a_red_box(self):

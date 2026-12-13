@@ -37,6 +37,7 @@ STATE_TITLE = "title"
 STATE_PLAYING = "playing"
 STATE_PAUSED = "paused"
 STATE_GAME_OVER = "game_over"
+STATE_ENDING = "ending"
 
 ACTION_NEW_GAME = "new_game"
 ACTION_TUTORIAL = "tutorial"
@@ -63,6 +64,12 @@ MENU_ITEM_HEIGHT = 46
 MENU_ITEM_GAP = 12
 NOTICE_DURATION = 2.0
 GAME_OVER_FADE_DURATION = 1.2
+# After the boss falls the arena plays on for a moment, then the ending.
+ENDING_DELAY = 2.5
+ENDING_FADE_IN = 1.5
+# Input is ignored this long so a held attack does not skip the ending.
+ENDING_INPUT_DELAY = 1.5
+ENDING_TITLE = "THANK YOU FOR PLAYING"
 TITLE_PAN_SPEED = 30.0
 
 TEXT_COLOR = (236, 236, 236)
@@ -214,6 +221,8 @@ class Game:
         self.fade_action = None
         self.hitstop_remaining = 0.0
         self.overlay_time = 0.0
+        self.clear_time = 0.0
+        self.ending_time = 0.0
 
     # --- framework interface ------------------------------------------------
     def initialize(self):
@@ -234,6 +243,17 @@ class Game:
                 self.pause()
             else:
                 self.world.handle_event(event)
+            return
+        if self.state == STATE_ENDING:
+            if self.ending_time >= ENDING_INPUT_DELAY and (
+                event.type == SDL_MOUSEBUTTONDOWN
+                or (
+                    event.type == SDL_KEYDOWN
+                    and event.key
+                    in (SDLK_RETURN, SDLK_KP_ENTER, SDLK_SPACE, SDLK_ESCAPE)
+                )
+            ):
+                self.fade_to(self.open_title)
             return
         if event.type == SDL_KEYDOWN and event.key == SDLK_ESCAPE:
             if self.state == STATE_PAUSED:
@@ -281,6 +301,8 @@ class Game:
             self.game_over_time += delta_time
         elif self.state == STATE_PLAYING:
             self._update_play(delta_time)
+        elif self.state == STATE_ENDING:
+            self.ending_time += delta_time
 
     def _update_play(self, delta_time):
         # Hit-stop: the world freezes for a moment on heavy hits while the
@@ -310,10 +332,21 @@ class Game:
         self._was_in_boss_battle = in_boss_battle
         if self.world.player.health <= 0:
             self.open_game_over()
+            return
+        if self.world.battle is not None and self.world.battle.is_cleared:
+            # Skull is down: let the explosion play, then the ending.
+            self.world.player.health = max(self.world.player.health, 1)
+            self.clear_time += delta_time
+            if self.clear_time >= ENDING_DELAY and self.fade_phase is None:
+                self.fade_to(self.open_ending)
 
     def draw(self):
         if self.state == STATE_TITLE:
             self._draw_title()
+            self._draw_fade()
+            return
+        if self.state == STATE_ENDING:
+            self._draw_ending()
             self._draw_fade()
             return
         self.world.draw(show_cursor=self.state == STATE_PLAYING)
@@ -398,7 +431,17 @@ class Game:
         )
         _show_system_cursor(True)
 
+    def open_ending(self):
+        if self.world_started:
+            self.world.finalize()
+            self.world_started = False
+        self.state = STATE_ENDING
+        self.menu = None
+        self.ending_time = 0.0
+        _show_system_cursor(False)
+
     def _enter_play(self):
+        self.clear_time = 0.0
         self.hitstop_remaining = 0.0
         self.world_started = True
         self.state = STATE_PLAYING
@@ -544,6 +587,27 @@ class Game:
         text.draw_text("일도는 쓰러졌다", center_x, CANVAS_HEIGHT * 0.57, 22,
                        TEXT_COLOR, align=text.ALIGN_CENTER)
         self.menu.draw()
+
+    def _draw_ending(self):
+        draw_rectangle(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT, 0, 0, 0,
+                       filled=True)
+        alpha = min(self.ending_time / ENDING_FADE_IN, 1.0)
+        center_x = CANVAS_WIDTH / 2
+        text.draw_text(ENDING_TITLE, center_x, CANVAS_HEIGHT * 0.55, 72,
+                       TEXT_COLOR, align=text.ALIGN_CENTER, bold=True,
+                       max_width=CANVAS_WIDTH - 80, opacity=alpha)
+        draw_translucent_rectangle(
+            center_x - 220, CANVAS_HEIGHT * 0.55 - 58,
+            center_x + 220, CANVAS_HEIGHT * 0.55 - 54,
+            *ACCENT_COLOR, int(255 * alpha),
+        )
+        if self.ending_time >= ENDING_INPUT_DELAY:
+            hint_alpha = min(
+                (self.ending_time - ENDING_INPUT_DELAY) / 0.6, 1.0
+            )
+            text.draw_text("Enter를 눌러 타이틀로", center_x,
+                           CANVAS_HEIGHT * 0.38, 18, TEXT_COLOR,
+                           align=text.ALIGN_CENTER, opacity=hint_alpha)
 
     def _draw_notice(self):
         if self.notice is None:

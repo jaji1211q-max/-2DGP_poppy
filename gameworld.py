@@ -175,22 +175,8 @@ class GameWorld:
         self.battle = None
         self.transition_time = None
         if not tutorial:
-            self.targets.append(
-                TrainingTarget(
-                    map_structure.TRAINING_TARGET_START_X,
-                    map_structure.TRAINING_TARGET_START_Y,
-                )
-            )
-            self.spawn_enemy(
-                ENEMY_MELEE,
-                map_structure.MELEE_ENEMY_START_X,
-                map_structure.MELEE_ENEMY_START_Y,
-            )
-            self.spawn_enemy(
-                ENEMY_RANGED,
-                map_structure.RANGED_ENEMY_START_X,
-                map_structure.RANGED_ENEMY_START_Y,
-            )
+            for enemy_type, x, surface_y in map_structure.ENEMY_SPAWNS:
+                self.spawn_enemy(enemy_type, x, surface_y + 1)
         self.camera_x = 0
         self.camera_y = 0
         self.hitstop_request = 0.0
@@ -215,9 +201,11 @@ class GameWorld:
             event.type == SDL_KEYDOWN
             and event.key not in player.pressed_keys
         )
-        add_target = is_new_key_press and event.key == SDLK_1
+        # 1/2/3 spawn a dummy / melee / ranged enemy, only in the tutorial.
+        debug_spawns = is_new_key_press and self.tutorial is not None
+        add_target = debug_spawns and event.key == SDLK_1
         spawn_type = (
-            SPAWN_ENEMY_KEYS.get(event.key) if is_new_key_press else None
+            SPAWN_ENEMY_KEYS.get(event.key) if debug_spawns else None
         )
         requested_attack = player.handle_event(
             event,

@@ -21,6 +21,9 @@ from game import (
     ACTION_CONTINUE,
     ACTION_NEW_GAME,
     DEATH_TIME_SCALE,
+    ENDING_DELAY,
+    ENDING_INPUT_DELAY,
+    ENDING_TITLE,
     FADE_IN_DURATION,
     FADE_OUT_DURATION,
     ACTION_LOAD,
@@ -28,6 +31,7 @@ from game import (
     ACTION_SAVE,
     ACTION_TUTORIAL,
     GAME_OVER_FADE_DURATION,
+    STATE_ENDING,
     STATE_GAME_OVER,
     STATE_PAUSED,
     STATE_PLAYING,
@@ -282,6 +286,39 @@ class SaveGameTest(GameTestCase):
 
         self.assertEqual(loaded["player"]["health"], PLAYER_MAX_HEALTH)
         self.assertLessEqual(loaded["player"]["spirit"], SPIRIT_MAX)
+
+
+class EndingTest(GameTestCase):
+    def clear_boss(self):
+        self.game.start_new_game()
+        self.game.fade_phase = None
+        self.game.world.start_boss_battle()
+        self.game.world.battle.is_cleared = True
+
+    def test_beating_skull_shows_thank_you_for_playing(self):
+        self.clear_boss()
+        self.game.update(ENDING_DELAY / 2)
+        self.assertEqual(self.game.state, STATE_PLAYING)
+
+        self.game.update(ENDING_DELAY)
+        self.finish_fade()
+
+        self.assertEqual(self.game.state, STATE_ENDING)
+        self.assertEqual(ENDING_TITLE, "THANK YOU FOR PLAYING")
+
+    def test_ending_returns_to_the_title_after_a_moment(self):
+        self.clear_boss()
+        self.game.update(ENDING_DELAY)
+        self.finish_fade()
+
+        # Input right away is ignored, so a held key cannot skip it.
+        self.game.handle_event(key(SDLK_RETURN))
+        self.assertIsNone(self.game.fade_action)
+        self.game.update(ENDING_INPUT_DELAY)
+        self.game.handle_event(key(SDLK_RETURN))
+        self.finish_fade()
+
+        self.assertEqual(self.game.state, STATE_TITLE)
 
 
 class GameDrawTest(GameTestCase):

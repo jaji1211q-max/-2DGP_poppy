@@ -2,6 +2,8 @@ from pathlib import Path
 
 from pico2d import load_image
 
+from enemy import ENEMY_MELEE, ENEMY_RANGED
+
 
 # The sewer stage is three hand-drawn images laid side by side:
 #   large_sewer_01  tall start shaft with a corridor opening on its right
@@ -197,12 +199,41 @@ def _surface_under(x, y=None):
 
 PLAYER_START_X = 100
 PLAYER_START_Y = SEWER_01_PLATFORMS[0][2]
-MELEE_ENEMY_START_X = (SEWER_01_PLATFORMS[1][0] + SEWER_01_PLATFORMS[1][1]) / 2
-MELEE_ENEMY_START_Y = SEWER_01_PLATFORMS[1][2]
-RANGED_ENEMY_START_X = SEWER_02_X + 740 * MAP_SCALE
-RANGED_ENEMY_START_Y = _surface_under(RANGED_ENEMY_START_X)
-TRAINING_TARGET_START_X = SEWER_02_X + 76 * MAP_SCALE
-TRAINING_TARGET_START_Y = _surface_under(TRAINING_TARGET_START_X)
+
+
+def _on(platforms, index, fraction=0.5):
+    """A point on a platform: ``fraction`` of the way from its left end."""
+    left, right, surface_y = platforms[index]
+    return left + (right - left) * fraction, surface_y
+
+
+# Enemies placed through the stage: (type, x, platform surface y).
+ENEMY_SPAWNS = tuple(
+    (enemy_type, *_on(platforms, index, fraction))
+    for enemy_type, platforms, index, fraction in (
+        # sewer_01: start shaft and the corridor out of it
+        (ENEMY_MELEE, SEWER_01_PLATFORMS, 1, 0.5),
+        (ENEMY_RANGED, SEWER_01_PLATFORMS, 3, 0.5),
+        (ENEMY_MELEE, SEWER_01_PLATFORMS, 5, 0.5),
+        (ENEMY_MELEE, SEWER_01_PLATFORMS, 6, 0.85),
+        # sewer_02: long corridor
+        (ENEMY_MELEE, SEWER_02_PLATFORMS, 7, 0.2),
+        (ENEMY_RANGED, SEWER_02_PLATFORMS, 2, 0.5),
+        (ENEMY_RANGED, SEWER_02_PLATFORMS, 3, 0.5),
+        (ENEMY_MELEE, SEWER_02_PLATFORMS, 7, 0.5),
+        (ENEMY_RANGED, SEWER_02_PLATFORMS, 5, 0.5),
+        (ENEMY_MELEE, SEWER_02_PLATFORMS, 7, 0.75),
+        (ENEMY_RANGED, SEWER_02_PLATFORMS, 6, 0.5),
+        # sewer_03: drop shaft and the last corridor
+        (ENEMY_RANGED, SEWER_03_PLATFORMS, 1, 0.5),
+        (ENEMY_RANGED, SEWER_03_PLATFORMS, 4, 0.5),
+        (ENEMY_MELEE, SEWER_03_PLATFORMS, 11, 0.15),
+        (ENEMY_RANGED, SEWER_03_PLATFORMS, 5, 0.5),
+        (ENEMY_MELEE, SEWER_03_PLATFORMS, 11, 0.55),
+        (ENEMY_RANGED, SEWER_03_PLATFORMS, 6, 0.5),
+        (ENEMY_MELEE, SEWER_03_PLATFORMS, 11, 0.8),
+    )
+)
 
 _ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
 _IMAGES = {}

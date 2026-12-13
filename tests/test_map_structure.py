@@ -72,27 +72,26 @@ class MapStructureTests(unittest.TestCase):
             )
 
     def test_start_and_spawn_points_stand_on_platforms(self):
-        for x, y in (
-            (map_structure.PLAYER_START_X, map_structure.PLAYER_START_Y),
-            (
-                map_structure.MELEE_ENEMY_START_X,
-                map_structure.MELEE_ENEMY_START_Y,
-            ),
-            (
-                map_structure.RANGED_ENEMY_START_X,
-                map_structure.RANGED_ENEMY_START_Y,
-            ),
-            (
-                map_structure.TRAINING_TARGET_START_X,
-                map_structure.TRAINING_TARGET_START_Y,
-            ),
-        ):
+        points = [(map_structure.PLAYER_START_X, map_structure.PLAYER_START_Y)]
+        points += [(x, y) for _, x, y in map_structure.ENEMY_SPAWNS]
+        for x, y in points:
             self.assertIn(
                 True,
                 [
                     left <= x <= right and abs(surface_y - y) < 1e-6
                     for left, right, surface_y in map_structure.MAP_PLATFORMS
                 ],
+            )
+
+    def test_enemies_are_spread_over_all_three_sections(self):
+        xs = [x for _, x, _ in map_structure.ENEMY_SPAWNS]
+        for left, right in (
+            (0, map_structure.SEWER_02_X),
+            (map_structure.SEWER_02_X, map_structure.SEWER_03_X),
+            (map_structure.SEWER_03_X, map_structure.MAP_WIDTH),
+        ):
+            self.assertGreaterEqual(
+                sum(left <= x < right for x in xs), 3, (left, right)
             )
 
 
