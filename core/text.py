@@ -6,15 +6,17 @@ headless tests never need a window.
 """
 
 import ctypes
+import os
 from pathlib import Path
 
 import pico2d.pico2d as _pico2d_core
 from pico2d import load_font
 from sdl2 import SDL_Color, SDL_CreateTextureFromSurface, SDL_FreeSurface
 from sdl2.sdlttf import TTF_RenderUTF8_Blended, TTF_SizeUTF8
+import core.paths as paths
 
-ASSET_FONT_DIRECTORY = Path(__file__).resolve().parent.parent / "assets" / "fonts"
-SYSTEM_FONT_DIRECTORY = Path("C:/Windows/Fonts")
+ASSET_FONT_DIRECTORY = paths.ASSET_DIRECTORY / "fonts"
+SYSTEM_FONT_DIRECTORY = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
 FONT_CANDIDATES = {
     False: ("main.ttf", "malgun.ttf"),
     True: ("main_bold.ttf", "malgunbd.ttf", "main.ttf", "malgun.ttf"),

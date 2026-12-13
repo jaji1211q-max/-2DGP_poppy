@@ -50,6 +50,15 @@ Pico2D 창, 입력 이벤트, 업데이트/그리기 루프와 종료 처리를 
 `core/gameworld.py`는 게임 월드의 초기화·입력·업데이트·그리기·정리 메서드를
 제공합니다.
 
+## 실행 파일(exe) 만들기
+
+저장소 루트에서 `build_exe.bat`을 실행하면 `dist/Changgwi.exe` 하나가
+만들어집니다. Python, Pico2D, SDL2 DLL, 게임 에셋이 모두 들어 있어서 다른
+Windows PC에서도 이 파일만 실행하면 됩니다. 저장 파일(`savegame.json`)은
+exe와 같은 폴더에 생기고, 오류로 꺼지면 같은 폴더에 `crash.log`가 남습니다.
+한글 글꼴은 Windows 기본 글꼴인 맑은 고딕을 쓰며, `assets/fonts/main.ttf`
+(굵게: `main_bold.ttf`)를 넣으면 그 글꼴을 함께 묶어 우선 사용합니다.
+
 ## 폴더 구조
 
 | 폴더 | 내용 |

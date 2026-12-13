@@ -2,3 +2,6 @@ __pycache__/
 *.py[cod]
 savegame.json
 savegame.json.tmp
+build/
+dist/
+crash.log

@@ -1,8 +1,8 @@
-from pathlib import Path
 
 from pico2d import load_image
 
 from enemies.enemy import ENEMY_MELEE, ENEMY_RANGED
+import core.paths as paths
 
 
 # The sewer stage is three hand-drawn images laid side by side:
@@ -235,7 +235,7 @@ ENEMY_SPAWNS = tuple(
     )
 )
 
-_ASSET_DIRECTORY = Path(__file__).resolve().parent.parent / "assets"
+_ASSET_DIRECTORY = paths.ASSET_DIRECTORY
 _IMAGES = {}
 
 

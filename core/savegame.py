@@ -20,8 +20,9 @@ from player.player import (
     WEAPON_SWORD,
     Player,
 )
+import core.paths as paths
 
-SAVE_PATH = Path(__file__).resolve().parent.parent / "savegame.json"
+SAVE_PATH = paths.DATA_ROOT / "savegame.json"
 SAVE_VERSION = 1
 STAGE_SEWER = "sewer"
 STAGE_BOSS = "boss"
