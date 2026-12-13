@@ -25,13 +25,13 @@ from pico2d import (
 )
 from sdl2 import SDL_DISABLE, SDL_ENABLE, SDL_ShowCursor
 
-import map_structure
-import savegame
-import sprites
-import text
-from gameworld import GameWorld
-from player import CANVAS_HEIGHT, CANVAS_WIDTH
-from sprites import draw_translucent_rectangle
+import maps.map_structure as map_structure
+import core.savegame as savegame
+import core.sprites as sprites
+import core.text as text
+from core.gameworld import GameWorld
+from player.player import CANVAS_HEIGHT, CANVAS_WIDTH
+from core.sprites import draw_translucent_rectangle
 
 STATE_TITLE = "title"
 STATE_PLAYING = "playing"

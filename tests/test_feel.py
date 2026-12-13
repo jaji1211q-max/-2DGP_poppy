@@ -5,13 +5,13 @@ from types import SimpleNamespace
 
 from pico2d import SDL_KEYDOWN, SDL_MOUSEMOTION, SDLK_d
 
-import map_structure
-import skull
+import maps.map_structure as map_structure
+import enemies.skull as skull
 
-import hud
-from enemy import ENEMY_MELEE
-from game import DEATH_TIME_SCALE, GAME_OVER_FADE_DURATION, Game
-from gameworld import (
+import core.hud as hud
+from enemies.enemy import ENEMY_MELEE
+from core.game import DEATH_TIME_SCALE, GAME_OVER_FADE_DURATION, Game
+from core.gameworld import (
     CAMERA_AIR_MARGIN,
     CAMERA_LOOK_AHEAD,
     FEEDBACK_HIT,
@@ -19,8 +19,8 @@ from gameworld import (
     FEEDBACK_PLAYER_HURT,
     GameWorld,
 )
-from sprites import WORLD_ZOOM
-from player import (
+from core.sprites import WORLD_ZOOM
+from player.player import (
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
@@ -35,7 +35,7 @@ from player import (
     SPIRIT_MAX,
     Player,
 )
-from sprites import HIT_FLASH_DURATION
+from core.sprites import HIT_FLASH_DURATION
 
 
 def started_world():

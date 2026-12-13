@@ -4,8 +4,8 @@ from unittest.mock import patch
 
 from pico2d import SDL_KEYDOWN, SDLK_SPACE, SDLK_d
 
-import hud
-from player import (
+import core.hud as hud
+from player.player import (
     MADNESS_DAMAGE,
     MADNESS_MAX,
     MADNESS_RISE_PER_SPIRIT,
@@ -76,9 +76,9 @@ class MadnessTest(unittest.TestCase):
 class PlayerStatusHudTest(unittest.TestCase):
     def _draw(self, player):
         with (
-            patch("hud.draw_rectangle") as draw_rectangle,
-            patch("hud.draw_circle") as draw_circle,
-            patch("hud.draw_line") as draw_line,
+            patch("core.hud.draw_rectangle") as draw_rectangle,
+            patch("core.hud.draw_circle") as draw_circle,
+            patch("core.hud.draw_line") as draw_line,
         ):
             hud.draw_hud(player, show_cursor=False)
         return draw_rectangle, draw_circle, draw_line

@@ -1,8 +1,8 @@
 from math import atan2, hypot
 
-from combat import rectangles_overlap
+from core.combat import rectangles_overlap
 from pico2d import draw_rectangle
-from sprites import (
+from core.sprites import (
     ANIMATION_SPEED_MULTIPLIER,
     CHARACTER_SCALE,
     HIT_FLASH_DURATION,

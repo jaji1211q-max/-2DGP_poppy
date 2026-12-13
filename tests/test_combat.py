@@ -1,6 +1,6 @@
 import unittest
 
-from combat import (
+from core.combat import (
     PROJECTILE_SPEED,
     TARGET_HEALTH,
     Projectile,

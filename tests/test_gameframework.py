@@ -4,7 +4,7 @@ from unittest.mock import Mock, call, patch
 
 from pico2d import SDL_KEYDOWN, SDL_QUIT, SDLK_ESCAPE, SDLK_RIGHT
 
-from gameframework import run
+from core.gameframework import run
 
 
 class GameFrameworkTests(unittest.TestCase):
@@ -12,16 +12,16 @@ class GameFrameworkTests(unittest.TestCase):
         quit_event = SimpleNamespace(type=SDL_QUIT)
         game_world = Mock(canvas_size=(1200, 900))
         with (
-            patch("gameframework.open_canvas") as open_canvas,
-            patch("gameframework.close_canvas") as close_canvas,
-            patch("gameframework.get_events", side_effect=[[], [quit_event]]),
+            patch("core.gameframework.open_canvas") as open_canvas,
+            patch("core.gameframework.close_canvas") as close_canvas,
+            patch("core.gameframework.get_events", side_effect=[[], [quit_event]]),
             patch(
-                "gameframework.get_time",
+                "core.gameframework.get_time",
                 side_effect=[0.0, 0.0, 0.01, 0.02, 0.03],
             ),
-            patch("gameframework.clear_canvas") as clear_canvas,
-            patch("gameframework.update_canvas") as update_canvas,
-            patch("gameframework.delay") as delay,
+            patch("core.gameframework.clear_canvas") as clear_canvas,
+            patch("core.gameframework.update_canvas") as update_canvas,
+            patch("core.gameframework.delay") as delay,
         ):
             run(game_world)
 
@@ -49,10 +49,10 @@ class GameFrameworkTests(unittest.TestCase):
 
         game_world.handle_event.side_effect = request_quit
         with (
-            patch("gameframework.open_canvas"),
-            patch("gameframework.close_canvas") as close_canvas,
-            patch("gameframework.get_events", return_value=[escape_event]),
-            patch("gameframework.get_time", return_value=0.0),
+            patch("core.gameframework.open_canvas"),
+            patch("core.gameframework.close_canvas") as close_canvas,
+            patch("core.gameframework.get_events", return_value=[escape_event]),
+            patch("core.gameframework.get_time", return_value=0.0),
         ):
             run(game_world)
 
@@ -66,12 +66,12 @@ class GameFrameworkTests(unittest.TestCase):
         game_world = Mock(canvas_size=(1200, 900))
         game_world.draw.side_effect = RuntimeError("drawing failed")
         with (
-            patch("gameframework.open_canvas"),
-            patch("gameframework.close_canvas") as close_canvas,
-            patch("gameframework.get_events", return_value=[]),
-            patch("gameframework.get_time", side_effect=[0.0, 0.0, 0.01]),
-            patch("gameframework.clear_canvas"),
-            patch("gameframework.update_canvas"),
+            patch("core.gameframework.open_canvas"),
+            patch("core.gameframework.close_canvas") as close_canvas,
+            patch("core.gameframework.get_events", return_value=[]),
+            patch("core.gameframework.get_time", side_effect=[0.0, 0.0, 0.01]),
+            patch("core.gameframework.clear_canvas"),
+            patch("core.gameframework.update_canvas"),
         ):
             with self.assertRaisesRegex(RuntimeError, "drawing failed"):
                 run(game_world)

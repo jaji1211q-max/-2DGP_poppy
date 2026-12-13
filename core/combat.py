@@ -2,7 +2,7 @@ from math import hypot
 
 from pico2d import draw_rectangle
 
-from sprites import CHARACTER_SCALE
+from core.sprites import CHARACTER_SCALE
 
 
 TARGET_WIDTH = 52 * CHARACTER_SCALE

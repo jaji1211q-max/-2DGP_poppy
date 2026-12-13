@@ -13,7 +13,7 @@ from pico2d import load_font
 from sdl2 import SDL_Color, SDL_CreateTextureFromSurface, SDL_FreeSurface
 from sdl2.sdlttf import TTF_RenderUTF8_Blended, TTF_SizeUTF8
 
-ASSET_FONT_DIRECTORY = Path(__file__).resolve().parent / "assets" / "fonts"
+ASSET_FONT_DIRECTORY = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 SYSTEM_FONT_DIRECTORY = Path("C:/Windows/Fonts")
 FONT_CANDIDATES = {
     False: ("main.ttf", "malgun.ttf"),

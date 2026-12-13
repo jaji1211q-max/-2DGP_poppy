@@ -20,8 +20,8 @@ from pico2d import (
     draw_line,
 )
 
-from combat import SPIRIT_MARK_SIZE, Projectile, segment_intersects_rectangle
-from sprites import (
+from core.combat import SPIRIT_MARK_SIZE, Projectile, segment_intersects_rectangle
+from core.sprites import (
     ANIMATION_SPEED_MULTIPLIER,
     CHARACTER_SCALE,
     HIT_FLASH_DURATION,

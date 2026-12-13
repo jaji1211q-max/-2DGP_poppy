@@ -15,9 +15,9 @@ from pico2d import (
     SDLK_d,
 )
 
-import hud
-import savegame
-from game import (
+import core.hud as hud
+import core.savegame as savegame
+from core.game import (
     ACTION_CONTINUE,
     ACTION_NEW_GAME,
     DEATH_TIME_SCALE,
@@ -38,7 +38,7 @@ from game import (
     STATE_TITLE,
     Game,
 )
-from player import (
+from player.player import (
     CANVAS_HEIGHT,
     JEOL_COOLDOWN_DURATION,
     PLAYER_MAX_HEALTH,
@@ -48,7 +48,7 @@ from player import (
     WEAPON_SWORD,
     Player,
 )
-import skull
+import enemies.skull as skull
 
 
 def key(code):
@@ -324,16 +324,16 @@ class EndingTest(GameTestCase):
 class GameDrawTest(GameTestCase):
     def draw(self):
         with (
-            patch("game.draw_rectangle"),
-            patch("game.draw_translucent_rectangle"),
-            patch("game.map_structure.draw"),
-            patch("gameworld.draw_rectangle"),
-            patch("map_structure.draw"),
-            patch("player.draw_sprite"),
-            patch("combat.draw_rectangle"),
-            patch("enemy.draw_sprite"),
-            patch("enemy.draw_rectangle"),
-            patch("hud.draw_hud") as draw_hud,
+            patch("core.game.draw_rectangle"),
+            patch("core.game.draw_translucent_rectangle"),
+            patch("core.game.map_structure.draw"),
+            patch("core.gameworld.draw_rectangle"),
+            patch("maps.map_structure.draw"),
+            patch("player.player.draw_sprite"),
+            patch("core.combat.draw_rectangle"),
+            patch("enemies.enemy.draw_sprite"),
+            patch("enemies.enemy.draw_rectangle"),
+            patch("core.hud.draw_hud") as draw_hud,
         ):
             self.game.draw()
         return draw_hud

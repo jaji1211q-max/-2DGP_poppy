@@ -1,5 +1,5 @@
-from gameframework import run
-from game import Game
+from core.gameframework import run
+from core.game import Game
 
 
 def main():

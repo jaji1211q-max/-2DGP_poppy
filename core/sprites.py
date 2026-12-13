@@ -16,7 +16,7 @@ from sdl2 import (
 )
 
 
-ASSET_DIRECTORY = Path(__file__).resolve().parent / "assets"
+ASSET_DIRECTORY = Path(__file__).resolve().parent.parent / "assets"
 ANIMATION_SPEED_MULTIPLIER = 0.5
 # Scale of the game (산나비 style: a big world, a small character).
 # WORLD_ZOOM: on-screen pixels per world unit, so the map (and its rooms)

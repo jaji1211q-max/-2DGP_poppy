@@ -9,9 +9,9 @@ from collections import Counter
 
 from pico2d import SDL_KEYDOWN, SDLK_KP_ENTER, SDLK_RETURN
 
-import text
-import tutorial_map
-from player import (
+import core.text as text
+import maps.tutorial_map as tutorial_map
+from player.player import (
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
     GUN_MODE_NORMAL,
@@ -19,7 +19,7 @@ from player import (
     WEAPON_GUN,
     WEAPON_SWORD,
 )
-from sprites import draw_translucent_rectangle
+from core.sprites import draw_translucent_rectangle
 
 MOVE_DISTANCE = 500.0
 SPIRIT_GOAL = 3

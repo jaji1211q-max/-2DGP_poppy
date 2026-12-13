@@ -2,11 +2,11 @@ import random
 import unittest
 from unittest.mock import patch
 
-import map_structure
-import skull
-from gameworld import BOSS_TRANSITION_DURATION, GameWorld
-from player import PLAYER_HEIGHT, Player, SPIRIT_MAX
-from skull import (
+import maps.map_structure as map_structure
+import enemies.skull as skull
+from core.gameworld import BOSS_TRANSITION_DURATION, GameWorld
+from player.player import PLAYER_HEIGHT, Player, SPIRIT_MAX
+from enemies.skull import (
     ACTION_BOMB,
     ACTION_DRILL,
     ACTION_POISON,
@@ -111,7 +111,7 @@ class SkullBattleTests(unittest.TestCase):
         self.battle.boss.idle_remaining = 99
 
         # Only the floor, so the lob cannot land on a platform on its way.
-        with patch("skull.ARENA_PLATFORMS", skull.ARENA_PLATFORMS[-1:]):
+        with patch("enemies.skull.ARENA_PLATFORMS", skull.ARENA_PLATFORMS[-1:]):
             run(self.battle, self.player, 1.2)
 
         self.assertEqual(self.battle.bombs, [])
@@ -251,7 +251,7 @@ class SkullWorldTests(unittest.TestCase):
         world.player.x = boss.x - 60
         world.player.facing_direction = 1
 
-        with patch("gameworld.circle_overlaps_rectangle", return_value=True):
+        with patch("core.gameworld.circle_overlaps_rectangle", return_value=True):
             world._resolve_sword_attack(world.player)
 
         self.assertLess(boss.health, BOSS_MAX_HEALTH)

@@ -11,18 +11,19 @@ from pico2d import (
     draw_rectangle,
 )
 
-import hud
-import map_structure
-import tutorial_map
-import skull
-from sprites import (
+import core.hud as hud
+import maps.map_structure as map_structure
+import maps.tutorial_map as tutorial_map
+import enemies.skull as skull
+import maps.skull_arena as skull_arena
+from core.sprites import (
     WORLD_ZOOM,
     alpha_blending,
     draw_translucent_rectangle,
     world_zoom,
 )
-from tutorial import Tutorial
-from combat import (
+from core.tutorial import Tutorial
+from core.combat import (
     SPIRIT_MARK_SIZE,
     TARGET_HEIGHT,
     PROJECTILE_SIZE,
@@ -31,7 +32,7 @@ from combat import (
     rectangles_overlap,
     segment_intersects_rectangle,
 )
-from enemy import (
+from enemies.enemy import (
     ENEMY_MELEE,
     ENEMY_MELEE_DAMAGE,
     ENEMY_MISSILE_DAMAGE,
@@ -43,7 +44,7 @@ from enemy import (
 
 # Debug keys: spawn an enemy on the platform under the mouse cursor.
 SPAWN_ENEMY_KEYS = {SDLK_2: ENEMY_MELEE, SDLK_3: ENEMY_RANGED}
-from player import (
+from player.player import (
     CANVAS_HEIGHT,
     CANVAS_WIDTH,
     FLOOR_HEIGHT,
@@ -130,31 +131,31 @@ class GameWorld:
     @property
     def map_width(self):
         if self.battle is not None:
-            return skull.ARENA_WIDTH
+            return skull_arena.ARENA_WIDTH
         return self.stage.MAP_WIDTH
 
     @property
     def map_platforms(self):
         if self.battle is not None:
-            return skull.ARENA_PLATFORMS
+            return skull_arena.ARENA_PLATFORMS
         return self.stage.MAP_PLATFORMS
 
     @property
     def map_regions(self):
         if self.battle is not None:
-            return skull.ARENA_REGIONS
+            return skull_arena.ARENA_REGIONS
         return self.stage.MAP_REGIONS
 
     @property
     def map_top(self):
         if self.battle is not None:
-            return skull.ARENA_TOP
+            return skull_arena.ARENA_TOP
         return self.stage.MAP_TOP
 
     @property
     def map_bottom(self):
         if self.battle is not None:
-            return skull.ARENA_BOTTOM
+            return skull_arena.ARENA_BOTTOM
         return self.stage.MAP_BOTTOM
 
     def initialize(self, tutorial=False):
@@ -324,7 +325,7 @@ class GameWorld:
     def _draw_world(self, player, camera_x, camera_y):
         """Everything in world units, drawn magnified by WORLD_ZOOM."""
         if self.battle is not None:
-            skull.draw_arena(camera_x, camera_y)
+            skull_arena.draw(camera_x, camera_y)
             self.battle.draw_ground(camera_x, camera_y)
         else:
             self.stage.draw(camera_x, camera_y)
@@ -388,9 +389,9 @@ class GameWorld:
         """Switch to the boss arena and start the Skull fight."""
         player = self._get_player()
         self.battle = skull.SkullBattle(self.battle_rng)
-        player.x = skull.ARENA_PLAYER_START_X
-        player.y = skull.ARENA_FLOOR_Y
-        player.ground_y = skull.ARENA_FLOOR_Y
+        player.x = skull_arena.ARENA_PLAYER_START_X
+        player.y = skull_arena.ARENA_FLOOR_Y
+        player.ground_y = skull_arena.ARENA_FLOOR_Y
         player.vertical_velocity = 0.0
         player.jump_count = 0
         player.is_grounded = True
@@ -468,7 +469,7 @@ class GameWorld:
         """The map room the player's body is in (None if outside all)."""
         if self.battle is not None:
             # The boss arena is one picture: frame the whole image.
-            return (0.0, skull.ARENA_WIDTH, skull.ARENA_BOTTOM, skull.ARENA_TOP)
+            return (0.0, skull_arena.ARENA_WIDTH, skull_arena.ARENA_BOTTOM, skull_arena.ARENA_TOP)
         camera_bounds = getattr(self.stage, "CAMERA_BOUNDS", None)
         if camera_bounds is not None:
             return camera_bounds

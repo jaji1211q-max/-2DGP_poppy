@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 from pico2d import SDL_KEYDOWN, SDLK_a
 
-import map_structure
-import savegame
-from gameworld import GameWorld
-from player import JEOL_DASH_DISTANCE, PLAYER_HEIGHT, Player
+import maps.map_structure as map_structure
+import core.savegame as savegame
+from core.gameworld import GameWorld
+from player.player import JEOL_DASH_DISTANCE, PLAYER_HEIGHT, Player
 
 # The start room is the upper-left shaft; empty background lies to its
 # right above the corridor that leads into sewer_02.

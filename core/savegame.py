@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 
-from player import (
+from player.player import (
     GUN_MAGAZINE_SIZE,
     GUN_MODE_NORMAL,
     GUN_MODE_POSSESSED,
@@ -21,7 +21,7 @@ from player import (
     Player,
 )
 
-SAVE_PATH = Path(__file__).resolve().parent / "savegame.json"
+SAVE_PATH = Path(__file__).resolve().parent.parent / "savegame.json"
 SAVE_VERSION = 1
 STAGE_SEWER = "sewer"
 STAGE_BOSS = "boss"

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from sprites import draw_sprite
+from core.sprites import draw_sprite
 
 
 class SpriteTests(unittest.TestCase):
@@ -10,8 +10,8 @@ class SpriteTests(unittest.TestCase):
         image.h = 766
 
         with (
-            patch("sprites._IMAGES", {}),
-            patch("sprites.load_image", return_value=image) as load_image,
+            patch("core.sprites._IMAGES", {}),
+            patch("core.sprites.load_image", return_value=image) as load_image,
         ):
             draw_sprite(
                 "attack_1.png",

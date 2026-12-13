@@ -18,9 +18,9 @@ from pico2d import (
     SDLK_SPACE,
 )
 
-from combat import TrainingTarget, rectangles_overlap
-from sprites import CHARACTER_SCALE, WORLD_ZOOM
-from player import (
+from core.combat import TrainingTarget, rectangles_overlap
+from core.sprites import CHARACTER_SCALE, WORLD_ZOOM
+from player.player import (
     FULL_RELOAD_DAMAGE_MULTIPLIER,
     FULL_RELOAD_DURATION,
     SPELL_BOOM,
@@ -520,7 +520,7 @@ class PlayerMovementTests(unittest.TestCase):
             self.player.update(-0.01)
 
     def test_draws_idle_sprite(self):
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
 
         draw_sprite.assert_called_once()
@@ -534,12 +534,12 @@ class PlayerMovementTests(unittest.TestCase):
 
     def test_idle_animation_advances_at_half_speed(self):
         self.player.update(0.1)
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
         self.assertEqual(draw_sprite.call_args.args[:2], ("idle.png", 0))
 
         self.player.update(0.1)
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
         self.assertEqual(draw_sprite.call_args.args[:2], ("idle.png", 1))
 
@@ -547,7 +547,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.send_key(SDL_KEYDOWN, SDLK_d)
         self.player.update(0.1)
 
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
             arguments = draw_sprite.call_args.args
             self.assertEqual(arguments[:2], ("run.png", 0))
@@ -565,7 +565,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.jump()
         self.player.update(0.2)
 
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
 
         arguments = draw_sprite.call_args.args
@@ -580,7 +580,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.start_sword_attack()
         self.player.update(SWORD_ATTACK_DURATION / 2)
 
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
 
         self.assertEqual(draw_sprite.call_args.args[:2], ("attack_1.png", 2))
@@ -589,7 +589,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.start_sword_attack()
         self.player.update(0.14)
 
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
 
         self.assertEqual(draw_sprite.call_args.args[:2], ("attack_1.png", 1))
@@ -598,7 +598,7 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.jump()
         self.player.start_sword_attack()
 
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             self.player.draw()
 
         self.assertEqual(
@@ -616,7 +616,7 @@ class PlayerMovementTests(unittest.TestCase):
 
     def test_ground_combo_uses_two_horizontal_and_one_vertical_sprite_ranges(self):
         attack_frames = []
-        with patch("player.draw_sprite") as draw_sprite:
+        with patch("player.player.draw_sprite") as draw_sprite:
             for _ in range(3):
                 self.player.start_sword_attack()
                 self.player.draw()
@@ -634,8 +634,8 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.start_jeol()
 
         with (
-            patch("player.draw_sprite") as draw_sprite,
-            patch("player.draw_line") as draw_line,
+            patch("player.player.draw_sprite") as draw_sprite,
+            patch("player.player.draw_line") as draw_line,
         ):
             self.player.draw()
 
@@ -659,8 +659,8 @@ class PlayerMovementTests(unittest.TestCase):
         self.player.update(JEOL_EFFECT_DURATION)
         self.assertIsNone(self.player.jeol_effect)
         with (
-            patch("player.draw_sprite") as draw_sprite,
-            patch("player.draw_line") as draw_line,
+            patch("player.player.draw_sprite") as draw_sprite,
+            patch("player.player.draw_line") as draw_line,
         ):
             self.player.draw()
         draw_sprite.assert_called_once()

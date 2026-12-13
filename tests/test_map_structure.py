@@ -1,6 +1,6 @@
 import unittest
 
-import map_structure
+import maps.map_structure as map_structure
 
 
 def room_contains(room, x, y):

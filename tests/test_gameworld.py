@@ -18,25 +18,25 @@ from pico2d import (
     SDLK_q,
     SDL_BUTTON_LEFT,
 )
-from combat import (
+from core.combat import (
     Projectile,
     TARGET_HEIGHT,
     TARGET_HEALTH,
     TrainingTarget,
 )
-from enemy import (
+from enemies.enemy import (
     ENEMY_MELEE,
     ENEMY_MISSILE_FRAMES,
     ENEMY_RANGED,
     Enemy,
     EnemyMissile,
 )
-from gameworld import CAMERA_LOOK_AHEAD, GameWorld
-import hud
-import map_structure
-import tutorial_map
-from sprites import CHARACTER_SCALE, WORLD_ZOOM
-from player import (
+from core.gameworld import CAMERA_LOOK_AHEAD, GameWorld
+import core.hud as hud
+import maps.map_structure as map_structure
+import maps.tutorial_map as tutorial_map
+from core.sprites import CHARACTER_SCALE, WORLD_ZOOM
+from player.player import (
     BOOM_DAMAGE,
     BOOM_EFFECT_DURATION,
     BOOM_RADIUS,
@@ -101,16 +101,16 @@ class GameWorldTests(unittest.TestCase):
 
         enemy.update(0.12, 710, player_bounds, CANVAS_WIDTH)
         with (
-            patch("enemy.draw_sprite") as draw_sprite,
-            patch("enemy.draw_rectangle"),
+            patch("enemies.enemy.draw_sprite") as draw_sprite,
+            patch("enemies.enemy.draw_rectangle"),
         ):
             enemy.draw()
         self.assertEqual(draw_sprite.call_args.args[1], 0)
 
         enemy.update(0.12, 710, player_bounds, CANVAS_WIDTH)
         with (
-            patch("enemy.draw_sprite") as draw_sprite,
-            patch("enemy.draw_rectangle"),
+            patch("enemies.enemy.draw_sprite") as draw_sprite,
+            patch("enemies.enemy.draw_rectangle"),
         ):
             enemy.draw()
         self.assertEqual(draw_sprite.call_args.args[1], 1)
@@ -124,7 +124,7 @@ class GameWorldTests(unittest.TestCase):
             Enemy(300, FLOOR_HEIGHT, ENEMY_RANGED),
         )
 
-        with patch("enemy.draw_sprite_region") as draw_region:
+        with patch("enemies.enemy.draw_sprite_region") as draw_region:
             missile.draw()
 
         arguments = draw_region.call_args.args
@@ -154,7 +154,7 @@ class GameWorldTests(unittest.TestCase):
             Enemy(300, FLOOR_HEIGHT, ENEMY_RANGED),
         )
 
-        with patch("enemy.draw_sprite_region") as draw_region:
+        with patch("enemies.enemy.draw_sprite_region") as draw_region:
             missile.draw()
 
         self.assertAlmostEqual(
@@ -178,7 +178,7 @@ class GameWorldTests(unittest.TestCase):
         missile.update(0.1)
         world.enemy_projectiles = [missile]
 
-        with patch("gameworld.map_structure.MAP_PLATFORMS", ()):
+        with patch("core.gameworld.map_structure.MAP_PLATFORMS", ()):
             world._resolve_enemy_projectile_hits(world.player)
 
         self.assertEqual(world.enemy_projectiles, [])
@@ -196,7 +196,7 @@ class GameWorldTests(unittest.TestCase):
         missile.update(0.1)
         world.enemy_projectiles = [missile]
 
-        with patch("gameworld.map_structure.MAP_PLATFORMS", ((450, 550, 150),)):
+        with patch("core.gameworld.map_structure.MAP_PLATFORMS", ((450, 550, 150),)):
             world._resolve_enemy_projectile_hits(world.player)
 
         self.assertEqual(world.enemy_projectiles, [])
@@ -217,13 +217,13 @@ class GameWorldTests(unittest.TestCase):
         world.player.jeol_cooldown_remaining = JEOL_COOLDOWN_DURATION / 2
 
         with (
-            patch("map_structure.draw"),
-            patch("gameworld.draw_rectangle") as draw_floor,
-            patch("player.draw_sprite") as draw_player,
-            patch("combat.draw_rectangle") as draw_combat,
-            patch("enemy.draw_sprite"),
-            patch("enemy.draw_rectangle"),
-            patch("hud.draw_hud") as draw_hud,
+            patch("maps.map_structure.draw"),
+            patch("core.gameworld.draw_rectangle") as draw_floor,
+            patch("player.player.draw_sprite") as draw_player,
+            patch("core.combat.draw_rectangle") as draw_combat,
+            patch("enemies.enemy.draw_sprite"),
+            patch("enemies.enemy.draw_rectangle"),
+            patch("core.hud.draw_hud") as draw_hud,
         ):
             world.draw()
 
@@ -615,15 +615,15 @@ class GameWorldTests(unittest.TestCase):
         world.player.switch_weapon()
 
         with (
-            patch("map_structure.draw"),
-            patch("gameworld.draw_rectangle") as draw_ui,
-            patch("player.draw_sprite"),
-            patch("combat.draw_rectangle"),
-            patch("enemy.draw_sprite"),
-            patch("enemy.draw_rectangle"),
-            patch("hud.draw_rectangle") as draw_status,
-            patch("hud.draw_circle") as draw_portrait,
-            patch("hud.draw_line"),
+            patch("maps.map_structure.draw"),
+            patch("core.gameworld.draw_rectangle") as draw_ui,
+            patch("player.player.draw_sprite"),
+            patch("core.combat.draw_rectangle"),
+            patch("enemies.enemy.draw_sprite"),
+            patch("enemies.enemy.draw_rectangle"),
+            patch("core.hud.draw_rectangle") as draw_status,
+            patch("core.hud.draw_circle") as draw_portrait,
+            patch("core.hud.draw_line"),
         ):
             world.draw(show_cursor=False)
 
@@ -931,15 +931,15 @@ class GameWorldTests(unittest.TestCase):
         self.assertEqual(player.kang_time_remaining, KANG_DURATION)
 
         with (
-            patch("map_structure.draw"),
-            patch("gameworld.draw_rectangle"),
-            patch("player.draw_sprite"),
-            patch("combat.draw_rectangle"),
-            patch("enemy.draw_sprite"),
-            patch("enemy.draw_rectangle"),
-            patch("hud.draw_rectangle") as draw_ui,
-            patch("hud.draw_circle"),
-            patch("hud.draw_line"),
+            patch("maps.map_structure.draw"),
+            patch("core.gameworld.draw_rectangle"),
+            patch("player.player.draw_sprite"),
+            patch("core.combat.draw_rectangle"),
+            patch("enemies.enemy.draw_sprite"),
+            patch("enemies.enemy.draw_rectangle"),
+            patch("core.hud.draw_rectangle") as draw_ui,
+            patch("core.hud.draw_circle"),
+            patch("core.hud.draw_line"),
         ):
             world.draw()
 
@@ -1187,8 +1187,8 @@ class EnemySpawnKeyTests(unittest.TestCase):
     def test_enemy_windup_does_not_draw_a_red_box(self):
         enemy = Enemy(300, 100, ENEMY_MELEE)
         enemy.attack_windup_remaining = 0.2
-        with patch("enemy.draw_sprite"), patch(
-            "enemy.draw_rectangle"
+        with patch("enemies.enemy.draw_sprite"), patch(
+            "enemies.enemy.draw_rectangle"
         ) as draw_rectangle:
             enemy.draw(0, 0)
 

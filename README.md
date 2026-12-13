@@ -45,16 +45,27 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-`main.py`가 `GameWorld`를 프레임워크에 전달합니다. `gameframework.py`는
+`main.py`가 `Game`을 프레임워크에 전달합니다. `core/gameframework.py`는
 Pico2D 창, 입력 이벤트, 업데이트/그리기 루프와 종료 처리를 맡고,
-`gameworld.py`는 게임 월드의 초기화·입력·업데이트·그리기·정리 메서드를
+`core/gameworld.py`는 게임 월드의 초기화·입력·업데이트·그리기·정리 메서드를
 제공합니다.
+
+## 폴더 구조
+
+| 폴더 | 내용 |
+|---|---|
+| `core/` | 게임 구조: 프레임워크(`gameframework`), 화면 상태(`game`), 월드(`gameworld`), HUD, 튜토리얼 진행, 저장, 글꼴·스프라이트·충돌 공용 코드 |
+| `maps/` | 맵: 하수도 스테이지와 적 배치(`map_structure`), 튜토리얼 방(`tutorial_map`), 스컬 아레나(`skull_arena`) |
+| `enemies/` | 적: 근접·원거리 적(`enemy`), 보스 스컬(`skull`)과 스프라이트 데이터 |
+| `player/` | 주인공: 이동·무기·요술·창귀·착란(`player`) |
+| `assets/` | 이미지와 글꼴 |
+| `tests/` | 단위 테스트 (`python -m unittest discover -s tests`) |
 
 ## 보스전: 스컬
 
 마지막 하수도 방(`sewer_03` 가로 구간)의 오른쪽 끝에 도달하면 화면이 암전되며
 보스 아레나로 전환되고 보스 `스컬`과의 전투가 시작됩니다. 보스 로직은
-`skull.py`에 있습니다.
+`enemies/skull.py`, 아레나는 `maps/skull_arena.py`에 있습니다.
 
 - 1페이즈(독/바이러스): 가로 일직선 독 장판(초록, 패링 불가), 포물선으로
   던지는 바이러스 폭탄(보라, 원형 폭발). 폭탄은 검으로 치거나 총으로 맞히면
@@ -66,4 +77,4 @@ Pico2D 창, 입력 이벤트, 업데이트/그리기 루프와 종료 처리를 
 
 보스 스프라이트 원본은 `assets/skull_source/`에 있고,
 `python tools/build_skull_sprites.py`(Pillow 필요)로 `assets/skull/`의 프레임
-스트립과 `skull_sprite_data.py`를 다시 만들 수 있습니다.
+스트립과 `enemies/skull_sprite_data.py`를 다시 만들 수 있습니다.

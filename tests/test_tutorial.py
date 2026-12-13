@@ -15,10 +15,10 @@ from pico2d import (
     SDLK_q,
 )
 
-import tutorial_map
-from gameworld import GameWorld
-from player import PLAYER_HEIGHT, WEAPON_GUN, WEAPON_SWORD
-from tutorial import CLEAR_DELAY, MOVE_DISTANCE, SPIRIT_GOAL
+import maps.tutorial_map as tutorial_map
+from core.gameworld import GameWorld
+from player.player import PLAYER_HEIGHT, WEAPON_GUN, WEAPON_SWORD
+from core.tutorial import CLEAR_DELAY, MOVE_DISTANCE, SPIRIT_GOAL
 
 
 def key(code, kind=SDL_KEYDOWN):

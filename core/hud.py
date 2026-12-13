@@ -22,8 +22,8 @@ from sdl2 import (
     SDL_SetRenderDrawBlendMode,
 )
 
-import text
-from player import (
+import core.text as text
+from player.player import (
     CANVAS_HEIGHT,
     FULL_RELOAD_DURATION,
     GUN_MAGAZINE_SIZE,
